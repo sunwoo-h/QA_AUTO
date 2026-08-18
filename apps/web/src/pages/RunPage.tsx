@@ -1,0 +1,1638 @@
+/** Run 상세 — 승인 프리뷰(FR-8.2) / 모니터링(FR-8.3) / 결과(FR-8.4) */
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { AISummary, Finding, LinkCheck, PageTemplate, QAJob, Run, WebVitalMetric, WebVitalRating } from '@oneweb-qa/shared';
+import { WEB_VITAL_THRESHOLDS } from '@oneweb-qa/shared';
+import { api, subscribeRunEvents } from '../api';
+import { formatDate, navigate, StatusChip, VerdictBadge, VerdictLegend, VerdictStrip } from '../shared';
+
+type TemplateRow = PageTemplate & {
+  instanceCount: number;
+  lostCount: number;
+  isNew: boolean;
+  sampleInstances: string[];
+};
+
+type FindingRow = Finding & { page: { url: string; semanticName: string; templateId: string } | null };
+
+/** 진행 이벤트 → 피드 한 줄 (표시 대상이 아니면 null) */
+function formatFeedLine(event: Record<string, unknown>): string | null {
+  if (event.type === 'discovery.progress') return `[탐색] ${event.crawled}페이지 · ${event.url}`;
+  if (event.type === 'job.update') return `[검사 ${event.done}/${event.total}] ${event.url}`;
+  if (event.type === 'linkcheck.progress') return `[링크 검사] ${event.done}/${event.total}`;
+  if (event.type === 'chrome.check')
+    return `[공통 영역] 헤더·메뉴·푸터 목적지 ${event.checked}개 확인 (메뉴 ${event.menus}개 펼침, 버튼 ${event.buttons ?? 0}개 클릭 확인) · 문제 ${event.issues}건`;
+  return null;
+}
+
+type FeedEntry = { seq: number; text: string; type: string };
+
+/** 정밀 재검사 시작 — 대상 URL 1페이지를 FULL + 딥 설정으로 즉시 재검사 (실행 전 확인) */
+async function startDeepRecheck(originRunId: string, url: string) {
+  const ok = window.confirm(
+    `이 페이지를 정밀 재검사할까요?\n\n${url}\n\nFULL 레벨 + 딥 설정으로 즉시 새 검사가 시작됩니다 (수 분 소요).`,
+  );
+  if (!ok) return;
+  try {
+    const newRun = await api.post<Run>(`/api/runs/${originRunId}/deep-recheck`, { url });
+    navigate(`/runs/${newRun.id}`);
+  } catch (err) {
+    window.alert(`정밀 재검사 시작 실패: ${(err as Error).message}`);
+  }
+}
+
+/** 정밀 재검사 Run 배너 — 대상·원본 링크 + (완료 시) 원본 대비 재현 여부 요약 */
+function DeepRecheckBanner({ run }: { run: Run }) {
+  const target = run.deepTarget;
+  const [compare, setCompare] = useState<{ repro: string[]; gone: string[]; fresh: string[] } | null>(null);
+
+  useEffect(() => {
+    if (!target?.originRunId || run.status !== 'COMPLETED') return;
+    Promise.all([
+      api.get<FindingRow[]>(`/api/runs/${run.id}/findings`),
+      api.get<FindingRow[]>(`/api/runs/${target.originRunId}/findings`),
+    ])
+      .then(([cur, orig]) => {
+        const isBad = (f: FindingRow) => f.verdict !== 'PASS';
+        const curBad = new Set(cur.filter(isBad).map((f) => f.checkId));
+        const origBad = new Set(orig.filter((f) => isBad(f) && f.page?.url === target.url).map((f) => f.checkId));
+        const repro: string[] = [];
+        const gone: string[] = [];
+        const fresh: string[] = [];
+        origBad.forEach((k) => (curBad.has(k) ? repro : gone).push(k));
+        curBad.forEach((k) => {
+          if (!origBad.has(k)) fresh.push(k);
+        });
+        setCompare({ repro, gone, fresh });
+      })
+      .catch(() => {});
+  }, [run.id, run.status, target?.originRunId, target?.url]);
+
+  if (!target) return null;
+  return (
+    <div className="card" style={{ borderLeft: '4px solid var(--accent)' }}>
+      <h3 style={{ marginBottom: 4 }}>🔬 정밀 재검사</h3>
+      <div className="muted" style={{ fontSize: 13 }}>
+        대상 1페이지: <ExtLink url={target.url} className="mono" style={{ fontSize: 12 }} />
+        {target.originRunId && (
+          <>
+            {' · '}
+            <a href={`#/runs/${target.originRunId}`}>원본 실행 보기</a>
+          </>
+        )}
+      </div>
+      <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+        FULL 레벨 + 딥 설정(더보기·모달 탐색 강화, 응답 시간 3회 측정, 전 항목 스크린샷·Trace)으로 검사합니다.
+      </div>
+      {compare && (
+        <div style={{ marginTop: 10 }}>
+          <strong style={{ fontSize: 13 }}>원본 실행 대비 재현 여부:</strong>{' '}
+          <span className="badge badge-fail">재현됨 {compare.repro.length}</span>{' '}
+          <span className="badge badge-pass">미재현 {compare.gone.length}</span>{' '}
+          <span className="badge badge-review">신규 {compare.fresh.length}</span>
+          {(compare.gone.length > 0 || compare.fresh.length > 0) && (
+            <div className="mono muted" style={{ fontSize: 11, marginTop: 4 }}>
+              {compare.gone.length > 0 && <>미재현: {compare.gone.slice(0, 5).join(', ')}&nbsp;&nbsp;</>}
+              {compare.fresh.length > 0 && <>신규: {compare.fresh.slice(0, 5).join(', ')}</>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 새 탭으로 열리는 외부 링크 (행 클릭 등 부모 이벤트와 겹치지 않게 전파 차단) */
+function ExtLink({ url, className, style }: { url: string; className?: string; style?: CSSProperties }) {
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className={className} style={style} onClick={(e) => e.stopPropagation()}>
+      {url}
+    </a>
+  );
+}
+
+export default function RunPage({ runId }: { runId: string }) {
+  const [run, setRun] = useState<Run | null>(null);
+  const [profileName, setProfileName] = useState('');
+  const [feed, setFeed] = useState<FeedEntry[]>([]);
+  const [error, setError] = useState('');
+  const [showStartUrls, setShowStartUrls] = useState(false);
+
+  useEffect(() => {
+    if (!run?.siteProfileId) return;
+    api
+      .get<{ name: string }>(`/api/site-profiles/${run.siteProfileId}`)
+      .then((p) => setProfileName(p.name))
+      .catch(() => setProfileName(''));
+  }, [run?.siteProfileId]);
+
+  const refresh = useCallback(() => {
+    api.get<Run>(`/api/runs/${runId}`).then(setRun).catch((e) => setError((e as Error).message));
+  }, [runId]);
+
+  /** 이벤트를 seq 기준으로 중복 없이 병합 (과거 로그 + 실시간이 섞여 들어와도 안전) */
+  const pushEvents = useCallback((events: Record<string, unknown>[]) => {
+    setFeed((prev) => {
+      const bySeq = new Map(prev.map((e) => [e.seq, e]));
+      for (const event of events) {
+        const seq = event.seq;
+        if (typeof seq !== 'number' || bySeq.has(seq)) continue;
+        const text = formatFeedLine(event);
+        if (text) bySeq.set(seq, { seq, text, type: String(event.type) });
+      }
+      return [...bySeq.values()].sort((a, b) => a.seq - b.seq).slice(-100);
+    });
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    // 페이지 이탈/새로고침 후에도 진행 로그가 보이도록 서버 보관분 복원
+    api.get<Record<string, unknown>[]>(`/api/runs/${runId}/eventlog`).then(pushEvents).catch(() => {});
+    const unsubscribe = subscribeRunEvents(runId, (event) => {
+      if (event.type === 'run.status' || event.type === 'summary.done' || event.type === 'job.update') refresh();
+      pushEvents([event]);
+    });
+    const timer = setInterval(refresh, 3000); // SSE 보조 폴링
+    return () => {
+      unsubscribe();
+      clearInterval(timer);
+    };
+  }, [runId, refresh, pushEvents]);
+
+  if (!run) return error ? <div className="error-box">{error}</div> : <p className="muted">불러오는 중…</p>;
+
+  return (
+    <>
+      {error && <div className="error-box">{error}</div>}
+      <div className="spread" style={{ marginBottom: 4 }}>
+        <h1 className="page-title">
+          실행 상세 <span className="mono muted" style={{ fontSize: 13 }}>{run.scopeLevel}</span>
+        </h1>
+        <div className="row">
+          <StatusChip status={run.status} />
+          {['DISCOVERING', 'RUNNING', 'AWAITING_APPROVAL', 'PENDING'].includes(run.status) && (
+            <button
+              className="btn btn-danger btn-sm"
+              onClick={async () => {
+                try {
+                  setError('');
+                  await api.post(`/api/runs/${runId}/cancel`);
+                  refresh();
+                } catch (err) {
+                  setError(`취소 실패: ${(err as Error).message}`);
+                }
+              }}
+            >
+              취소
+            </button>
+          )}
+          <button
+            className="btn btn-danger btn-sm"
+            onClick={async () => {
+              if (!window.confirm('이 실행 기록과 결과·증적(스크린샷/Trace)을 모두 삭제할까요? 되돌릴 수 없습니다.')) return;
+              try {
+                setError('');
+                await api.delete(`/api/runs/${runId}`);
+                navigate('/results');
+              } catch (err) {
+                setError(`삭제 실패: ${(err as Error).message}`);
+              }
+            }}
+          >
+            삭제
+          </button>
+        </div>
+      </div>
+      <div className="page-desc">
+        <div>
+          {profileName && <strong>{profileName}</strong>}{profileName && ' · '}
+          {formatDate(run.createdAt)} 시작
+        </div>
+        <button
+          className="btn btn-ghost btn-sm"
+          style={{ marginTop: 6, padding: '2px 6px', fontWeight: 600, fontSize: 12 }}
+          onClick={() => setShowStartUrls((v) => !v)}
+          aria-expanded={showStartUrls}
+        >
+          탐색 URL 목록 ({run.startUrls.length}) {showStartUrls ? '▾' : '▸'}
+        </button>
+        {showStartUrls &&
+          run.startUrls.map((u) => (
+            <div key={u} className="mono" style={{ fontSize: 12, marginTop: 2 }}>
+              <ExtLink url={u} />
+            </div>
+          ))}
+      </div>
+
+      {run.deepTarget && <DeepRecheckBanner run={run} />}
+      {run.status === 'FAILED' && <div className="error-box">실행 실패: {run.error}</div>}
+      {run.status === 'DISCOVERING' || run.status === 'PENDING' ? (
+        <DiscoveryProgress feed={feed} />
+      ) : run.status === 'AWAITING_APPROVAL' ? (
+        <ApprovalView run={run} onApproved={refresh} />
+      ) : run.status === 'RUNNING' ? (
+        /* 검사 단계에서는 탐색 로그를 제외하고 검사 진행 로그부터 표시 */
+        <RunningView run={run} feed={feed.filter((e) => e.type !== 'discovery.progress')} />
+      ) : run.status === 'COMPLETED' ? (
+        <ResultsView run={run} />
+      ) : run.status === 'CANCELED' ? (
+        <div className="card">
+          <h3>실행이 취소되었습니다</h3>
+          <p className="muted">
+            진행 중이던 검사가 중단되었습니다. <a href="#/">실행 탭</a>에서 새 QA를 시작할 수 있습니다.
+          </p>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/* ================= 탐색 중 ================= */
+
+function DiscoveryProgress({ feed }: { feed: FeedEntry[] }) {
+  return (
+    <div className="card">
+      <h3>페이지 탐색 중…</h3>
+      <p className="muted" style={{ marginBottom: 12 }}>
+        시작 URL에서 링크를 따라가며 검사 대상 페이지를 수집하고 있습니다. 사이트 규모에 따라 몇 분 걸릴 수 있어요.
+      </p>
+      <LiveFeed feed={feed} />
+    </div>
+  );
+}
+
+function LiveFeed({ feed }: { feed: FeedEntry[] }) {
+  return (
+    <div className="live-feed">
+      {feed.length === 0 ? <div>시작 대기 중…</div> : feed.slice(-40).map((e) => <div key={e.seq}>{e.text}</div>)}
+    </div>
+  );
+}
+
+/* ================= 범위 승인 (FR-8.2) ================= */
+
+function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void }) {
+  const [templates, setTemplates] = useState<TemplateRow[]>([]);
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [sampling, setSampling] = useState<Record<string, { strategy: 'ALL' | 'SAMPLE_N'; size: number }>>({});
+  const [editingName, setEditingName] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState('');
+  const [saveSettings, setSaveSettings] = useState(true);
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  // 아코디언: 템플릿별 펼침 상태 + URL 목록 (첫 펼침 때 로드)
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [instanceUrls, setInstanceUrls] = useState<Record<string, string[] | 'loading'>>({});
+
+  function toggleUrls(templateId: string) {
+    const open = !expanded[templateId];
+    setExpanded((e) => ({ ...e, [templateId]: open }));
+    if (open && instanceUrls[templateId] === undefined) {
+      setInstanceUrls((m) => ({ ...m, [templateId]: 'loading' }));
+      api
+        .get<string[]>(`/api/templates/${templateId}/instances`)
+        .then((urls) => setInstanceUrls((m) => ({ ...m, [templateId]: urls })))
+        .catch(() => setInstanceUrls((m) => ({ ...m, [templateId]: [] })));
+    }
+  }
+
+  useEffect(() => {
+    api.get<TemplateRow[]>(`/api/runs/${run.id}/templates`).then((rows) => {
+      const active = rows.filter((t) => t.instanceCount > 0);
+      setTemplates(active);
+      setChecked(Object.fromEntries(active.map((t) => [t.id, true])));
+      setSampling(
+        Object.fromEntries(
+          active.map((t) => [t.id, { strategy: t.samplingStrategy, size: t.sampleSize }]),
+        ),
+      );
+    });
+  }, [run.id]);
+
+  async function saveName(templateId: string) {
+    await api.patch(`/api/templates/${templateId}`, { semanticName: nameDraft });
+    setTemplates((list) => list.map((t) => (t.id === templateId ? { ...t, semanticName: nameDraft } : t)));
+    setEditingName(null);
+  }
+
+  async function approve() {
+    setError('');
+    setSubmitting(true);
+    try {
+      const templateIds = templates.filter((t) => checked[t.id]).map((t) => t.id);
+      const samplingOverrides = templateIds.map((id) => ({
+        templateId: id,
+        samplingStrategy: sampling[id]?.strategy ?? 'ALL',
+        sampleSize: sampling[id]?.size ?? 5,
+      }));
+      await api.post(`/api/runs/${run.id}/approve`, { templateIds, samplingOverrides, saveSettings });
+      onApproved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const selectedCount = templates.filter((t) => checked[t.id]).length;
+  const pageEstimate = templates
+    .filter((t) => checked[t.id])
+    .reduce((sum, t) => {
+      if (run.scopeLevel === 'QUICK') return sum + 1;
+      const s = sampling[t.id];
+      return sum + (s?.strategy === 'SAMPLE_N' ? Math.min(s.size, t.instanceCount) : t.instanceCount);
+    }, 0);
+
+  return (
+    <div className="card">
+      <div className="spread">
+        <h3>검사 범위 승인</h3>
+        <span className="muted">
+          템플릿 {selectedCount}/{templates.length}개 선택 · 검사 예정 약 <strong className="mono">{pageEstimate}</strong>페이지
+        </span>
+      </div>
+      <p className="muted" style={{ margin: '6px 0 14px' }}>
+        발견된 페이지 유형(템플릿) 목록입니다. 검사에서 뺄 유형은 체크를 해제하세요. 이름을 클릭하면 알기 쉬운 명칭으로 바꿀 수 있어요.
+      </p>
+
+      <table className="table">
+        <thead>
+          <tr>
+            <th></th>
+            <th>페이지 명칭</th>
+            <th>URL 패턴</th>
+            <th>페이지 수</th>
+            <th>샘플링</th>
+            <th>Identity 파라미터</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {templates.map((t) => (
+            <Fragment key={t.id}>
+            <tr>
+              <td>
+                <input
+                  type="checkbox"
+                  checked={!!checked[t.id]}
+                  onChange={(e) => setChecked((c) => ({ ...c, [t.id]: e.target.checked }))}
+                  aria-label={`${t.semanticName} 포함`}
+                />
+              </td>
+              <td>
+                {editingName === t.id ? (
+                  <span className="row">
+                    <input
+                      className="input"
+                      style={{ width: 180 }}
+                      value={nameDraft}
+                      onChange={(e) => setNameDraft(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && saveName(t.id)}
+                      autoFocus
+                    />
+                    <button className="btn btn-ghost btn-sm" onClick={() => saveName(t.id)}>저장</button>
+                  </span>
+                ) : (
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    style={{ border: 'none', padding: '2px 4px', fontWeight: 600 }}
+                    title="클릭해서 명칭 수정"
+                    onClick={() => {
+                      setEditingName(t.id);
+                      setNameDraft(t.semanticName);
+                    }}
+                  >
+                    {t.semanticName} ✎
+                  </button>
+                )}
+              </td>
+              <td className="mono">{t.pathPattern}</td>
+              <td>
+                <button
+                  className="btn btn-ghost btn-sm mono"
+                  style={{ padding: '2px 6px' }}
+                  onClick={() => toggleUrls(t.id)}
+                  aria-expanded={!!expanded[t.id]}
+                  title="탐색된 페이지 URL 보기"
+                >
+                  {t.instanceCount} {expanded[t.id] ? '▾' : '▸'}
+                </button>
+              </td>
+              <td>
+                {run.scopeLevel === 'QUICK' ? (
+                  <span className="muted">1개 샘플 (QUICK)</span>
+                ) : (
+                  <span className="row">
+                    <select
+                      className="input"
+                      style={{ width: 90 }}
+                      value={sampling[t.id]?.strategy ?? 'ALL'}
+                      onChange={(e) =>
+                        setSampling((s) => ({
+                          ...s,
+                          [t.id]: { strategy: e.target.value as 'ALL' | 'SAMPLE_N', size: s[t.id]?.size ?? 5 },
+                        }))
+                      }
+                    >
+                      <option value="ALL">전수</option>
+                      <option value="SAMPLE_N">N개</option>
+                    </select>
+                    {sampling[t.id]?.strategy === 'SAMPLE_N' && (
+                      <input
+                        type="number"
+                        min={1}
+                        className="input mono"
+                        style={{ width: 64 }}
+                        value={sampling[t.id]?.size ?? 5}
+                        onChange={(e) =>
+                          setSampling((s) => ({
+                            ...s,
+                            [t.id]: { strategy: 'SAMPLE_N', size: Number(e.target.value) },
+                          }))
+                        }
+                      />
+                    )}
+                  </span>
+                )}
+              </td>
+              <td>
+                {t.identityParams.length > 0 ? (
+                  t.identityParams.map((p) => (
+                    <span key={p} className="badge badge-muted mono" style={{ marginRight: 4 }}>
+                      {p}
+                    </span>
+                  ))
+                ) : (
+                  <span className="muted">-</span>
+                )}
+              </td>
+              <td>
+                {t.isNew && <span className="badge badge-new">신규</span>}{' '}
+                {t.lostCount > 0 && <span className="badge badge-muted">소실 {t.lostCount}</span>}
+              </td>
+            </tr>
+            {expanded[t.id] && (
+              <tr>
+                <td colSpan={7} style={{ padding: '0 8px 10px' }}>
+                  {instanceUrls[t.id] === 'loading' || instanceUrls[t.id] === undefined ? (
+                    <div className="muted" style={{ padding: 8 }}>URL 불러오는 중…</div>
+                  ) : (
+                    <div className="url-list">
+                      {(instanceUrls[t.id] as string[]).map((url) => (
+                        <div key={url}>
+                          <a href={url} target="_blank" rel="noreferrer">{url}</a>
+                        </div>
+                      ))}
+                      {(instanceUrls[t.id] as string[]).length === 0 && <div className="muted">URL 없음</div>}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            )}
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
+
+      {error && <div className="error-box">{error}</div>}
+
+      <div className="row" style={{ marginTop: 16 }}>
+        <button className="btn btn-primary" onClick={approve} disabled={submitting || selectedCount === 0}>
+          {submitting ? '시작하는 중…' : `이 범위로 QA 실행 (${pageEstimate}페이지)`}
+        </button>
+        <label className="row" style={{ gap: 6 }}>
+          <input type="checkbox" checked={saveSettings} onChange={(e) => setSaveSettings(e.target.checked)} />
+          이 설정을 저장해 다음 실행에도 사용
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/* ================= 실행 중 (FR-8.3) ================= */
+
+function RunningView({ run, feed }: { run: Run; feed: FeedEntry[] }) {
+  const pct = run.stats.jobsTotal ? Math.round((run.stats.jobsDone / run.stats.jobsTotal) * 100) : 0;
+
+  // 실시간 남은 시간 추정: 실제 처리 속도(완료 페이지 수 / 경과 시간) 기반 — 진행될수록 정확해짐
+  const samplesRef = useRef<{ t: number; done: number }[]>([]);
+  useEffect(() => {
+    const done = run.stats.jobsDone;
+    const samples = samplesRef.current;
+    if (samples.length === 0 || samples[samples.length - 1].done !== done) {
+      samples.push({ t: Date.now(), done });
+      if (samples.length > 30) samples.shift();
+    }
+  }, [run.stats.jobsDone]);
+
+  let etaText: string | null = null;
+  const samples = samplesRef.current;
+  if (samples.length >= 2) {
+    const first = samples[0];
+    const last = samples[samples.length - 1];
+    const doneDelta = last.done - first.done;
+    const elapsedSec = (last.t - first.t) / 1000;
+    if (doneDelta > 0 && elapsedSec > 3) {
+      const remainSec = (run.stats.jobsTotal - last.done) * (elapsedSec / doneDelta);
+      etaText = remainSec < 90 ? `약 ${Math.max(10, Math.round(remainSec / 10) * 10)}초` : `약 ${Math.ceil(remainSec / 60)}분`;
+    }
+  }
+
+  return (
+    <div className="card">
+      <h3>검사 실행 중…</h3>
+      <div className="progress-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <div className="progress-fill" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="progress-caption">
+        {run.stats.jobsDone}/{run.stats.jobsTotal} 페이지 완료 ({pct}%)
+        {' · '}예상 남은 시간: {etaText ?? '계산 중…'}
+      </div>
+      <div style={{ marginTop: 14 }}>
+        <LiveFeed feed={feed} />
+      </div>
+    </div>
+  );
+}
+
+/* ================= 결과 (FR-8.4) ================= */
+
+/**
+ * 검사 불능 페이지 안내 — 판정(4분류)과 구분되는 별도 상태.
+ * '결함 발견'은 "검사는 수행됐고 페이지가 기준 미달"인 반면,
+ * 여기 나오는 페이지들은 "검사 자체를 수행하지 못한" 경우다 (재시도 후에도 실패한 잡).
+ */
+function ErrorJobsNotice({ runId }: { runId: string }) {
+  const [errorJobs, setErrorJobs] = useState<(QAJob & { url: string | null })[]>([]);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    api
+      .get<(QAJob & { url: string | null })[]>(`/api/runs/${runId}/jobs`)
+      .then((jobs) => setErrorJobs(jobs.filter((j) => j.status === 'ERROR')))
+      .catch(() => {});
+  }, [runId]);
+
+  if (errorJobs.length === 0) return null;
+  return (
+    <div className="card" style={{ borderLeft: '4px solid var(--review)' }}>
+      <div className="spread">
+        <h3 style={{ marginBottom: 0 }}>⚠ 검사 불능 {errorJobs.length}페이지</h3>
+        <button className="btn btn-ghost btn-sm" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          {open ? '접기 ▾' : '목록 보기 ▸'}
+        </button>
+      </div>
+      <p className="muted" style={{ margin: '6px 0 0' }}>
+        아래 페이지들은 결함 판정이 아니라, 페이지 로드 실패 등으로 <strong>검사 자체를 수행하지 못했습니다</strong>
+        (재시도 포함). 판정 집계에는 포함되지 않으니 별도로 확인이 필요합니다.
+      </p>
+      {open && (
+        <div className="url-list" style={{ marginTop: 10 }}>
+          {errorJobs.map((j) => (
+            <div key={j.id}>
+              {j.url ? <a href={j.url} target="_blank" rel="noreferrer">{j.url}</a> : '(URL 없음)'}
+              <span className="muted"> — {j.error ?? '원인 미상'}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 판정 기준 안내 모달 — 5개 분류의 개요만 절제해서 보여주고, 상세 기준은 각 결과의 설명으로 위임 */
+function VerdictGuideModal({ onClose }: { onClose: () => void }) {
+  const items: { color: string; name: string; desc: string }[] = [
+    {
+      color: 'var(--fail)',
+      name: '결함 발견',
+      desc: '검사는 정상 수행됐고, 페이지가 기준을 충족하지 못했습니다 (404 응답, 깨진 이미지, 필수 요소 없음 등). 조치가 필요한 사이트 결함입니다.',
+    },
+    {
+      color: 'var(--data)',
+      name: '데이터 부족',
+      desc: '사이트 결함이 아니라 테스트 데이터가 없어 실패한 경우입니다. 설정에 등록한 시그니처 문구(예: "판매 중인 모델 없음")가 발견되면 결함 대신 이 판정으로 분류됩니다.',
+    },
+    {
+      color: 'var(--review)',
+      name: '확인 필요',
+      desc: '자동으로 결함이라 단정하기 애매한 신호입니다 (콘솔 에러, 느린 응답, 시각적 일관성 의심, Web Vitals 성능 지표가 Google 공식 기준의 Poor 구간인 경우 등). 사람이 확인해 주세요.',
+    },
+    { color: 'var(--pass)', name: '정상', desc: '검사를 통과했습니다.' },
+    {
+      color: 'var(--ink)',
+      name: '검사 불능 (판정 아님)',
+      desc: '페이지 로드 실패 등으로 검사 자체를 수행하지 못한 페이지입니다. 판정 집계에 포함되지 않고, 결과 상단에 별도 배너로 표시됩니다.',
+    },
+  ];
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="spread">
+          <h3 style={{ marginBottom: 0 }}>판정 기준 안내</h3>
+          <button className="btn btn-ghost btn-sm" onClick={onClose}>닫기</button>
+        </div>
+        <p className="muted" style={{ margin: '10px 0 14px' }}>
+          검사는 L0 도달성 → L1 렌더링 → L2 구조 → L3 콘텐츠 → L4 동선 순서로 수행되며,
+          모든 판정은 규칙 엔진이 내립니다 (AI는 결과를 요약만 할 뿐 판정을 바꾸지 못합니다).
+        </p>
+        {items.map((it) => (
+          <div key={it.name} style={{ display: 'flex', gap: 10, marginBottom: 12, alignItems: 'flex-start' }}>
+            <span style={{ width: 10, height: 10, borderRadius: '50%', background: it.color, marginTop: 5, flexShrink: 0 }} />
+            <div>
+              <strong>{it.name}</strong>
+              <div className="muted" style={{ fontSize: 13, lineHeight: 1.6 }}>{it.desc}</div>
+            </div>
+          </div>
+        ))}
+        <div className="hint" style={{ marginTop: 14 }}>
+          💡 각 검사 결과 행을 클릭하면, 그 항목이 <strong>왜 이 판정을 받았는지</strong> 구체적인 기준과 함께 설명됩니다.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ResultsView({ run }: { run: Run }) {
+  const [tab, setTab] = useState<'results' | 'ai' | 'jira' | 'links'>('results');
+  const [showGuide, setShowGuide] = useState(false);
+  return (
+    <>
+      <ErrorJobsNotice runId={run.id} />
+      <DiffSummary run={run} />
+      <div className="card">
+        <VerdictStrip stats={run.stats} />
+        <div className="spread" style={{ alignItems: 'center', marginTop: 10 }}>
+          <VerdictLegend stats={run.stats} />
+          <button className="btn btn-ghost btn-sm" onClick={() => setShowGuide(true)} title="판정 분류가 어떤 기준인지 안내">
+            판정 기준 ⓘ
+          </button>
+        </div>
+        {showGuide && <VerdictGuideModal onClose={() => setShowGuide(false)} />}
+      </div>
+      <div className="tabs" role="tablist">
+        {(
+          [
+            ['results', '검사 결과'],
+            ['ai', 'AI 비즈니스 요약'],
+            ['jira', 'Jira 초안'],
+            ['links', '링크 검사'],
+          ] as const
+        ).map(([key, label]) => (
+          <button key={key} role="tab" aria-selected={tab === key} className={`tab ${tab === key ? 'active' : ''}`} onClick={() => setTab(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === 'results' && <FindingsTable run={run} />}
+      {tab === 'ai' && <AISummaryTab runId={run.id} />}
+      {tab === 'jira' && <JiraTab runId={run.id} />}
+      {tab === 'links' && <LinkTab runId={run.id} />}
+    </>
+  );
+}
+
+function DiffSummary({ run }: { run: Run }) {
+  const [counts, setCounts] = useState<{ newFail: number; resolved: number; persistent: number } | null>(null);
+  useEffect(() => {
+    api.get<FindingRow[]>(`/api/runs/${run.id}/findings`).then((findings) => {
+      setCounts({
+        newFail: findings.filter((f) => f.diffTag === 'NEW_FAIL').length,
+        resolved: findings.filter((f) => f.diffTag === 'RESOLVED').length,
+        persistent: findings.filter((f) => f.diffTag === 'PERSISTENT').length,
+      });
+    });
+  }, [run.id]);
+  if (!counts) return null;
+  const hasDiff = counts.newFail + counts.resolved + counts.persistent > 0;
+  return (
+    <div className="card">
+      <div className="section-label">직전 실행 대비 변화</div>
+      {hasDiff ? (
+        <div className="diff-cards">
+          <div className="diff-card newfail">
+            <div className="num">{counts.newFail}</div>
+            <div className="label">신규 결함</div>
+          </div>
+          <div className="diff-card resolved">
+            <div className="num">{counts.resolved}</div>
+            <div className="label">해결됨</div>
+          </div>
+          <div className="diff-card persistent">
+            <div className="num">{counts.persistent}</div>
+            <div className="label">지속됨</div>
+          </div>
+        </div>
+      ) : (
+        <span className="muted">비교할 이전 실행이 없거나 변화가 없습니다.</span>
+      )}
+    </div>
+  );
+}
+
+function FindingsTable({ run }: { run: Run }) {
+  const [findings, setFindings] = useState<FindingRow[]>([]);
+  const [verdictFilter, setVerdictFilter] = useState('');
+  const [levelFilter, setLevelFilter] = useState('');
+  const [diffFilter, setDiffFilter] = useState('');
+  const [selected, setSelected] = useState<FindingRow | null>(null);
+  const [showPass, setShowPass] = useState(false);
+
+  useEffect(() => {
+    api.get<FindingRow[]>(`/api/runs/${run.id}/findings`).then(setFindings);
+  }, [run.id]);
+
+  const filtered = useMemo(() => {
+    return findings
+      .filter((f) => (showPass ? true : f.verdict !== 'PASS'))
+      .filter((f) => !verdictFilter || f.verdict === verdictFilter)
+      .filter((f) => !levelFilter || f.level === levelFilter)
+      .filter((f) => !diffFilter || f.diffTag === diffFilter)
+      .sort((a, b) => {
+        const order = { FAIL: 0, DATA_ISSUE: 1, NEEDS_REVIEW: 2, PASS: 3 };
+        return (order[a.verdict] ?? 9) - (order[b.verdict] ?? 9);
+      });
+  }, [findings, verdictFilter, levelFilter, diffFilter, showPass]);
+
+  // 템플릿(시맨틱 명칭)별 그룹 요약 + 실제 검사한 페이지 URL 목록
+  const byTemplate = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; fail: number; data: number; review: number; pass: number; urls: Set<string> }
+    >();
+    for (const f of findings) {
+      const key = f.page?.semanticName ?? '(알 수 없음)';
+      if (!map.has(key)) map.set(key, { name: key, fail: 0, data: 0, review: 0, pass: 0, urls: new Set() });
+      const g = map.get(key)!;
+      if (f.page?.url) g.urls.add(f.page.url);
+      if (f.verdict === 'FAIL') g.fail++;
+      else if (f.verdict === 'DATA_ISSUE') g.data++;
+      else if (f.verdict === 'NEEDS_REVIEW') g.review++;
+      else g.pass++;
+    }
+    return [...map.values()]
+      .map((g) => ({ ...g, urls: [...g.urls].sort() }))
+      .sort((a, b) => b.fail - a.fail);
+  }, [findings]);
+
+  // 페이지 유형별 아코디언 (검사한 URL 목록 펼침)
+  const [expandedGroup, setExpandedGroup] = useState<Record<string, boolean>>({});
+
+  // 시간 분포 (모달의 "얼마나 느린가" 비교용) — 전 페이지의 측정치 집계
+  const buildStats = (checkId: string, field: string) => {
+    const times = findings
+      .filter((f) => f.checkId === checkId && typeof f.detail[field] === 'number')
+      .map((f) => f.detail[field] as number)
+      .sort((a, b) => a - b);
+    if (times.length === 0) return null;
+    return { times, median: times[Math.floor(times.length / 2)], max: times[times.length - 1], count: times.length };
+  };
+  const timingStats = useMemo(() => buildStats('http.responseTime', 'responseTimeMs'), [findings]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadStats = useMemo(() => buildStats('page.loadEvent', 'loadTimeMs'), [findings]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <>
+      <div className="card">
+        <h3>페이지 유형별 요약</h3>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>페이지 명칭</th>
+              <th>검사한 페이지</th>
+              <th>결함 발견</th>
+              <th>데이터 부족</th>
+              <th>확인 필요</th>
+              <th>정상</th>
+            </tr>
+          </thead>
+          <tbody>
+            {byTemplate.map((g) => (
+              <Fragment key={g.name}>
+              <tr>
+                <td>{g.name}</td>
+                <td>
+                  <button
+                    className="btn btn-ghost btn-sm mono"
+                    style={{ padding: '2px 6px' }}
+                    onClick={() => setExpandedGroup((e) => ({ ...e, [g.name]: !e[g.name] }))}
+                    aria-expanded={!!expandedGroup[g.name]}
+                    title="이 유형에서 실제 검사한 페이지 URL 보기"
+                  >
+                    {g.urls.length} {expandedGroup[g.name] ? '▾' : '▸'}
+                  </button>
+                </td>
+                <td className="mono" style={{ color: g.fail ? 'var(--fail)' : undefined }}>{g.fail}</td>
+                <td className="mono" style={{ color: g.data ? 'var(--data)' : undefined }}>{g.data}</td>
+                <td className="mono" style={{ color: g.review ? 'var(--review)' : undefined }}>{g.review}</td>
+                <td className="mono">{g.pass}</td>
+              </tr>
+              {expandedGroup[g.name] && (
+                <tr>
+                  <td colSpan={6} style={{ padding: '0 8px 10px' }}>
+                    <div className="url-list">
+                      {g.urls.map((url) => (
+                        <div key={url}>
+                          <a href={url} target="_blank" rel="noreferrer">{url}</a>
+                          {!run.deepTarget && (
+                            <button
+                              className="btn btn-ghost btn-sm"
+                              style={{ marginLeft: 6, padding: '0 4px' }}
+                              title="이 페이지 정밀 재검사"
+                              onClick={() => startDeepRecheck(run.id, url)}
+                            >
+                              🔬
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      {g.urls.length === 0 && <div className="muted">URL 정보 없음</div>}
+                    </div>
+                  </td>
+                </tr>
+              )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="card">
+        <div className="spread" style={{ marginBottom: 12 }}>
+          <h3 style={{ marginBottom: 0 }}>상세 결과 ({filtered.length}건)</h3>
+          <div className="row">
+            <select className="input" style={{ width: 130 }} value={verdictFilter} onChange={(e) => setVerdictFilter(e.target.value)} aria-label="판정 필터">
+              <option value="">판정 전체</option>
+              <option value="FAIL">결함 발견</option>
+              <option value="DATA_ISSUE">데이터 부족</option>
+              <option value="NEEDS_REVIEW">확인 필요</option>
+              <option value="PASS">정상</option>
+            </select>
+            <select className="input" style={{ width: 100 }} value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} aria-label="레벨 필터">
+              <option value="">레벨 전체</option>
+              {['L0', 'L1', 'L2', 'L3', 'L4'].map((l) => (
+                <option key={l} value={l}>{l}</option>
+              ))}
+            </select>
+            <select className="input" style={{ width: 120 }} value={diffFilter} onChange={(e) => setDiffFilter(e.target.value)} aria-label="변화분 필터">
+              <option value="">변화 전체</option>
+              <option value="NEW_FAIL">신규 결함</option>
+              <option value="RESOLVED">해결됨</option>
+              <option value="PERSISTENT">지속됨</option>
+            </select>
+            <label className="row" style={{ gap: 5, fontSize: 13 }}>
+              <input type="checkbox" checked={showPass} onChange={(e) => setShowPass(e.target.checked)} /> 정상 포함
+            </label>
+          </div>
+        </div>
+
+        {filtered.length === 0 ? (
+          <div className="empty">표시할 결과가 없습니다. {!showPass && '정상(Pass)만 있다면 "정상 포함"을 켜 보세요.'}</div>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>판정</th>
+                <th>레벨</th>
+                <th>검사 항목</th>
+                <th>페이지</th>
+                <th>변화</th>
+                <th>증적</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((f) => (
+                <tr key={f.id} className="clickable" onClick={() => setSelected(f)}>
+                  <td><VerdictBadge verdict={f.verdict} /></td>
+                  <td><span className="badge-level">{f.level}</span></td>
+                  <td className="mono">{f.checkId}</td>
+                  <td>
+                    <div>{f.page?.semanticName}</div>
+                    <div className="mono" style={{ fontSize: 11 }}>
+                      {f.page?.url ? <ExtLink url={f.page.url} /> : null}
+                    </div>
+                  </td>
+                  <td>
+                    {f.diffTag === 'NEW_FAIL' && <span className="badge badge-fail">신규</span>}
+                    {f.diffTag === 'RESOLVED' && <span className="badge badge-pass">해결</span>}
+                    {f.diffTag === 'PERSISTENT' && <span className="badge badge-data">지속</span>}
+                  </td>
+                  <td className="muted">
+                    {f.screenshotKey && '📷'} {f.traceKey && '🧭'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {selected && (
+        <FindingModal
+          finding={selected}
+          timing={timingStats}
+          loadTiming={loadStats}
+          runId={run.id}
+          allowDeepRecheck={!run.deepTarget}
+          onClose={() => setSelected(null)}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * 검사 항목(checkId)별 사람이 읽을 수 있는 요약 설명.
+ * 판정은 규칙 엔진이 이미 내렸으므로 여기서는 "무슨 뜻인지"만 풀어서 보여준다.
+ */
+function explainFinding(f: FindingRow): string {
+  const d = f.detail as Record<string, unknown>;
+  const id = f.checkId;
+  const pass = f.verdict === 'PASS';
+
+  if (id === 'http.reachable')
+    return '페이지에 접속하지 못했습니다. 서버가 응답하지 않거나 네트워크 오류가 발생해, 이 페이지의 나머지 검사를 진행할 수 없었습니다.';
+  if (id === 'http.status') {
+    if (pass) return '페이지가 정상 응답(2xx)을 반환했습니다.';
+    const s = Number(d.status);
+    const why =
+      s >= 500
+        ? '서버 내부 오류로 페이지가 열리지 않는 상태입니다.'
+        : s === 404
+          ? '페이지가 존재하지 않습니다. 삭제된 페이지거나 깨진 링크일 수 있습니다.'
+          : '접근이 거부되었거나 잘못된 요청으로 처리됐습니다.';
+    return `페이지가 정상 응답 대신 HTTP ${d.status}를 반환했습니다. ${why}`;
+  }
+  if (id === 'http.redirects')
+    return pass
+      ? '리다이렉트(자동 이동)가 기준 이내입니다.'
+      : `페이지에 도달하기까지 자동 이동(리다이렉트)이 ${d.redirectCount}번 발생해 기준(${d.threshold}번)을 넘었습니다. 오래된 링크가 여러 번 갈아타고 있거나 설정 문제일 수 있어 확인이 필요합니다.`;
+  if (id === 'http.responseTime')
+    return pass
+      ? '응답 시간이 기준 이내입니다.'
+      : `페이지 응답에 ${((d.responseTimeMs as number) / 1000).toFixed(1)}초가 걸려 기준(${((d.thresholdMs as number) / 1000).toFixed(0)}초)을 초과했습니다. 사용자가 체감할 정도로 느린 상태라 확인이 필요합니다.`;
+  if (id === 'levels.skipped')
+    return '페이지 접속(L0) 단계에서 실패해서, 그 위 단계(렌더링·구조·콘텐츠·동선) 검사는 건너뛰었습니다.';
+  if (id === 'page.webVitals') {
+    const poor = (d.poorMetrics as string[] | undefined) ?? [];
+    if (pass)
+      return 'Google Web Vitals 공식 기준으로 Poor(나쁨) 구간에 해당하는 성능 지표가 없습니다. 아래 지표별 측정값과 공식 기준선을 참고하세요.';
+    const names = poor.map((m) => WEB_VITAL_THRESHOLDS[m as WebVitalMetric]?.label ?? m).join(', ');
+    return `Google Web Vitals 공식 기준으로 ${names} 지표가 Poor(나쁨) 구간입니다. 자동화 환경의 1회 측정이라 네트워크 상태의 영향을 받을 수 있어 '확인 필요'로 판정했습니다 — 여러 실행에서 반복되면 성능 개선 검토를 권장합니다.`;
+  }
+  if (id === 'page.loadEvent')
+    return pass
+      ? '페이지 로딩이 정상적으로 완료됐습니다.'
+      : '페이지 로딩(load 이벤트)이 15초 안에 끝나지 않았습니다. 일부 리소스가 매우 느리거나 멈춰 있을 수 있습니다.';
+  if (id === 'js.exception')
+    return pass
+      ? '자바스크립트 오류가 없었습니다.'
+      : `페이지 실행 중 자바스크립트 오류가 ${d.count}건 발생했습니다. 화면 일부 기능(버튼·메뉴 등)이 동작하지 않을 수 있습니다. 아래 상세 정보의 오류 메시지를 개발팀에 전달하세요.`;
+  if (id === 'console.error')
+    return `브라우저 콘솔에 에러 로그가 ${d.count}건 찍혔습니다. 실제 결함일 수도, 무해한 로그일 수도 있어 자동 판정 대신 사람 확인이 필요합니다.`;
+  if (id === 'resource.failed')
+    return pass
+      ? '모든 리소스가 정상 로드됐습니다.'
+      : `페이지가 사용하는 리소스(이미지·스크립트·스타일 등) ${d.count}건이 로드에 실패했습니다. 이미지가 안 보이거나 스타일·기능이 깨질 수 있습니다.`;
+  if (id === 'change.unchanged')
+    return '지난 실행과 페이지 내용이 동일해서 구조·콘텐츠·동선 검사(L2~L4)를 건너뛰었습니다. 접속·렌더링(L0~L1)은 정상입니다.';
+  if (id === 'structure.header' || id === 'structure.gnb' || id === 'structure.footer') {
+    const name = id === 'structure.header' ? '헤더(상단 영역)' : id === 'structure.gnb' ? 'GNB(주 메뉴)' : '푸터(하단 영역)';
+    return pass
+      ? `${name}가 정상적으로 존재합니다.`
+      : `모든 페이지에 있어야 할 ${name}를 찾지 못했습니다. 공통 레이아웃이 깨졌을 가능성이 높습니다.`;
+  }
+  if (id === 'image.loaded')
+    return pass
+      ? '모든 이미지가 정상 표시됩니다.'
+      : `화면에 깨진 이미지가 ${d.brokenCount}건 있습니다. 파일이 없거나 경로가 잘못된 상태로, 사용자에게 빈 이미지로 보입니다.`;
+  if (id === 'image.placeholder') {
+    if (pass) return '실제 콘텐츠 대신 placeholder(대체) 이미지가 노출되는 곳이 없습니다. (더보기 콘텐츠까지 펼쳐서 확인)';
+    const samples = (d.samples as { src: string; label: string }[] | undefined) ?? [];
+    const names = samples.map((s) => s.label).filter(Boolean).slice(0, 3).join(', ');
+    return `실제 콘텐츠 이미지 대신 placeholder(대체) 이미지가 ${d.count}곳에 노출되고 있습니다${names ? ` (${names} 등)` : ''}. 이미지 주소가 no-image/placeholder 계열 파일이라, 원래 이미지가 준비되지 않았거나 로드에 실패해 대체 이미지로 표시 중인 상태입니다. '더보기' 콘텐츠까지 펼쳐서 확인한 결과입니다.`;
+  }
+  if (id === 'image.suspect') {
+    const samples = (d.samples as { label: string; dominantShare: number }[] | undefined) ?? [];
+    const names = samples.map((s) => s.label).filter(Boolean).slice(0, 3).join(', ');
+    return `대형 콘텐츠 이미지 ${d.count}건이 실사진이 아닌 단색/실루엣 형태로 보입니다${names ? ` (${names} 등)` : ''}. 파일명은 정상이지만 "이미지 준비 중" 같은 대체 그림일 수 있습니다 — 픽셀 분석(색 다양성·단일색 비중) 기반 의심 판정이므로 스크린샷을 보고 확인해 주세요.`;
+  }
+  if (id === 'image.duplicate') {
+    const groups = (d.groups as { src: string; cardCount: number; labels: string[]; sampleText?: string }[] | undefined) ?? [];
+    const g = groups[0];
+    return `이미지뿐 아니라 텍스트(가격·설명 등)까지 완전히 동일한 컴포넌트(카드)가 여러 곳에 반복되고 있습니다${g ? ` (예: ${g.cardCount}곳 동일${g.sampleText ? ` — "${g.sampleText.slice(0, 50)}…"` : ''})` : ''}. 같은 데이터가 중복 노출되거나 렌더링이 잘못됐을 수 있어 확인이 필요합니다. (이미지만 같고 내용이 다른 카드는 정상으로 간주)`;
+  }
+  if (id === 'overlay.explored')
+    return `버튼을 눌러야 열리는 오버레이(모달) ${d.overlaysOpened}개의 콘텐츠를 검사했고 문제가 없었습니다. (버튼 ${d.buttonsTried}개 시도 — 템플릿 대표 페이지에서 1회 수행)`;
+  if (id.startsWith('overlay.')) {
+    const btn = `'${d.buttonText}' 버튼으로 열리는 화면(모달)`;
+    if (id.startsWith('overlay.image.loaded:'))
+      return `${btn} 안에 깨진 이미지가 ${d.count}건 있습니다. 스크린샷으로 해당 화면을 확인하세요.`;
+    if (id.startsWith('overlay.image.placeholder:'))
+      return `${btn} 안에서 실제 콘텐츠 대신 placeholder(대체) 이미지가 ${d.count}건 노출되고 있습니다. ('더보기' ${d.expandClicks}회 펼침 포함, 이미지 ${d.imagesScanned}개 검사)`;
+    if (id.startsWith('overlay.image.duplicate:')) {
+      const g = (d.groups as { cardCount: number; labels: string[]; sampleText?: string }[] | undefined)?.[0];
+      return `${btn} 안에서 이미지와 텍스트가 완전히 동일한 컴포넌트(카드)가 반복되고 있습니다${g ? ` (${g.cardCount}곳 동일)` : ''}. 데이터 중복이거나 렌더링 오류일 수 있어 확인이 필요합니다.`;
+    }
+    if (id.startsWith('overlay.image.inconsistent:')) {
+      const a = (d.aspectOutliers as unknown[] | undefined)?.length ?? 0;
+      const b = (d.backgroundOutliers as { reason: string }[] | undefined) ?? [];
+      const dim = (d.dimensionOutliers as { size: string; majority: string }[] | undefined) ?? [];
+      const parts = [];
+      if (a) parts.push(`가로세로 비율이 다른 이미지 ${a}건`);
+      if (b.length) parts.push(`배경이 다른 이미지 ${b.length}건 (${b[0].reason})`);
+      if (dim.length) parts.push(`해상도가 다른 이미지 ${dim.length}건 (예: ${dim[0].size}, 다수는 ${dim[0].majority})`);
+      return `${btn} 안 이미지들의 시각적 일관성이 어긋나 보입니다: ${parts.join(', ')}. 스크린샷을 보고 실제로 문제인지 확인해 주세요.`;
+    }
+  }
+  if (id === 'text.placeholder')
+    return pass
+      ? '치환되지 않은 템플릿 문구가 없습니다.'
+      : `개발용 문구({{ }}, undefined, NaN 등)가 화면에 ${d.count}건 그대로 노출됐습니다. 데이터가 채워지지 않은 상태로 사용자에게 보이고 있습니다.`;
+  if (id === 'chrome.links')
+    return `모든 페이지에 공통으로 들어가는 영역(헤더·메뉴·푸터)의 이동 목적지 ${d.checkedLinks}개를 확인했고 모두 정상입니다. (호버 메뉴 ${d.hoveredMenus}개 펼침, 버튼 ${d.resolvedButtons ?? 0}개 클릭 확인 — Run당 1회 수행)`;
+  if (id.startsWith('chrome.link:')) {
+    const sources = (d.sources as { text: string; menuPath: string | null; via: string }[] | undefined) ?? [];
+    const first = sources[0] ?? { text: d.linkText, menuPath: d.menuPath, via: d.via ?? 'link' };
+    const where = first.menuPath ? `'${first.menuPath}' 메뉴를 펼쳤을 때 나오는` : d.region === 'footer' ? '푸터 영역의' : '헤더/내비게이션 영역의';
+    const what =
+      first.via === 'click'
+        ? `'${first.text}' 버튼을 클릭하면 이동하는 주소(${d.targetUrl})`
+        : `'${first.text}' 링크(${d.targetUrl})`;
+    const extra = sources.length > 1 ? ` 같은 주소로 연결되는 진입점이 ${sources.length}곳입니다(상세 정보의 sources 참고).` : '';
+    if (f.verdict === 'FAIL')
+      return `모든 페이지에 공통으로 노출되는 내비게이션이 깨진 페이지로 연결됩니다. ${where} ${what}가 HTTP ${d.httpStatus ?? '응답 없음'}${d.httpStatus ? '' : '(연결 불가)'} 상태입니다. 사이트 전 페이지에서 노출되므로 우선 수정이 필요합니다.${extra}`;
+    return `공통 영역 내비게이션이 에러 페이지로 연결되는 것으로 의심됩니다. ${where} ${what}는 정상 응답(HTTP ${d.httpStatus})을 반환하지만, ${d.signal ?? '에러 페이지 신호가 감지되었습니다'}. 실제 화면 확인이 필요합니다.${extra}`;
+  }
+  if (id === 'data.signature')
+    return '사이트 결함이 아니라 테스트 데이터 부족으로 판정됐습니다. 등록된 시그니처 문구(예: "판매 중인 모델 없음")가 발견되어, 이 페이지의 실패는 데이터가 채워지면 해소될 가능성이 높습니다.';
+  if (id.startsWith('scenario.')) {
+    if (pass) return `동선 시나리오의 전체 ${d.totalSteps}개 스텝이 모두 정상 완료됐습니다.`;
+    const step = d.step as { action?: string; selector?: string; pattern?: string } | undefined;
+    if (d.stepIndex)
+      return `동선 시나리오가 ${d.totalSteps}개 스텝 중 ${d.stepIndex}번째(${step?.action ?? ''} ${step?.selector ?? step?.pattern ?? ''})에서 실패했습니다. 사용자가 이 동선을 따라갈 때 같은 지점에서 막힐 수 있습니다.`;
+    return '동선 시나리오 정의에 문제가 있어 실행하지 못했습니다. 상세 정보의 오류 내용을 확인하세요.';
+  }
+  // 템플릿별 커스텀 검사 (L2 필수 컴포넌트 / L3 콘텐츠 규칙)
+  if (f.level === 'L2')
+    return pass
+      ? '이 페이지 유형에 필수로 정의된 컴포넌트가 정상 존재합니다.'
+      : `이 페이지 유형에 필수로 정의된 컴포넌트(${d.selector ?? id})를 찾지 못했습니다. 화면 구성 요소가 빠졌을 수 있습니다.`;
+  if (f.level === 'L3') {
+    if (typeof d.rule === 'string' && String(d.rule).startsWith('currency'))
+      return pass
+        ? '가격 표기 형식이 올바릅니다.'
+        : `가격 표기가 정해진 통화 형식(${String(d.rule).split(':')[1]})과 다르게 표시된 곳이 있습니다. 상세 정보의 예시를 확인하세요.`;
+    if (d.note) return `자동 판정을 하지 못했습니다: ${d.note}`;
+    return pass ? '콘텐츠 검사를 통과했습니다.' : `콘텐츠 검사(${id})에서 문제가 발견됐습니다. 상세 정보를 확인하세요.`;
+  }
+  if (d.note) return String(d.note);
+  return pass ? '검사를 통과했습니다.' : '검사에서 문제가 발견됐습니다. 아래 상세 정보를 확인하세요.';
+}
+
+/**
+ * 증적 스크린샷 뷰어 — 문제 요소의 좌표(evidenceRect)가 기록된 경우
+ * 전체 스크린샷 위에 해당 위치를 빨간 박스로 하이라이트하고, 열리면 그 위치로 자동 스크롤한다.
+ * (스크린샷은 뷰포트 1440px 기준 전체 페이지 캡처 — 표시 배율에 맞춰 % 좌표로 환산)
+ */
+function EvidenceScreenshot({ findingId, rects }: { findingId: string; rects: { x: number; y: number; width: number; height: number }[] }) {
+  const src = `/api/findings/${findingId}/screenshot`;
+  const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (dims && boxRef.current) {
+      boxRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }, [dims]);
+
+  if (rects.length === 0) return <img src={src} alt="검사 시점 전체 페이지 스크린샷" />;
+
+  const PAD = 8; // 요소 주변 살짝 여유
+  const single = rects.length === 1;
+  return (
+    <div style={{ position: 'relative', overflow: 'hidden', borderRadius: 8 }}>
+      <img
+        src={src}
+        alt={`검사 시점 스크린샷 (문제 위치 ${rects.length}곳 표시)`}
+        style={{ width: '100%', display: 'block' }}
+        onLoad={(e) => setDims({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+      />
+      {dims &&
+        rects.map((rect, i) => {
+          const x = Math.max(0, rect.x - PAD);
+          const y = Math.max(0, rect.y - PAD);
+          const w = rect.width + PAD * 2;
+          const h = rect.height + PAD * 2;
+          return (
+            <div
+              key={i}
+              ref={i === 0 ? boxRef : undefined}
+              style={{
+                position: 'absolute',
+                left: `${(x / dims.w) * 100}%`,
+                top: `${(y / dims.h) * 100}%`,
+                width: `${(Math.min(w, dims.w - x) / dims.w) * 100}%`,
+                height: `${(Math.min(h, dims.h - y) / dims.h) * 100}%`,
+                border: '3px solid var(--fail)',
+                borderRadius: 4,
+                // 박스가 1개일 때만 주변 어둡게 (여러 개면 서로 가려서 테두리+글로우만)
+                boxShadow: single
+                  ? '0 0 0 4px rgba(201, 42, 42, 0.25), 0 0 0 9999px rgba(23, 26, 33, 0.14)'
+                  : '0 0 0 4px rgba(201, 42, 42, 0.3)',
+                pointerEvents: 'none',
+              }}
+            />
+          );
+        })}
+    </div>
+  );
+}
+
+type TimingStats = { times: number[]; median: number; max: number; count: number } | null;
+
+/**
+ * 시간 비교 — 이 페이지가 실행 전체 대비 얼마나 느린지 가로 막대로 가시화.
+ * ms가 null이면 "임계치 내 미완료"(측정 불가) 케이스로, 임계치 초과 막대 + 최하위로 표시한다.
+ */
+function TimingComparison({
+  ms,
+  thresholdMs,
+  timing,
+  title,
+  thresholdLabel,
+}: {
+  ms: number | null;
+  thresholdMs: number;
+  timing: TimingStats;
+  title: string;
+  thresholdLabel: string;
+}) {
+  if (!timing) return null;
+  const timedOut = ms === null;
+  const displayMs = ms ?? thresholdMs * 1.15; // 미완료면 임계치 초과분으로 그림
+  const scaleMax = Math.max(displayMs, thresholdMs, timing.median) * 1.15;
+  const slowerRank = timedOut ? 1 : timing.times.filter((t) => t > ms).length + 1; // 1 = 가장 느림
+  const percentile = Math.round((slowerRank / (timing.count + (timedOut ? 1 : 0))) * 100);
+  const sec = (v: number) => (v < 1000 ? `${Math.round(v)}ms` : `${(v / 1000).toFixed(1)}초`);
+  const rows: { label: string; value: number; color: string; text: string }[] = [
+    {
+      label: '이 페이지',
+      value: displayMs,
+      color: timedOut ? 'var(--fail)' : displayMs > thresholdMs ? 'var(--review)' : 'var(--accent)',
+      text: timedOut ? `${sec(thresholdMs)}+` : sec(displayMs),
+    },
+    { label: `완료 페이지 중앙값 (${timing.count}개)`, value: timing.median, color: '#9aa3af', text: sec(timing.median) },
+    { label: thresholdLabel, value: thresholdMs, color: 'var(--line)', text: sec(thresholdMs) },
+  ];
+  return (
+    <div style={{ margin: '4px 0 12px', padding: '12px 14px', border: '1px solid var(--line)', borderRadius: 8, background: '#fafbfc' }}>
+      <div className="section-label" style={{ marginBottom: 8 }}>{title}</div>
+      {rows.map((r) => (
+        <div key={r.label} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+          <span style={{ width: 180, fontSize: 12, flexShrink: 0 }}>{r.label}</span>
+          <div style={{ flex: 1, height: 14, background: '#eef0f3', borderRadius: 7, overflow: 'hidden' }}>
+            <div style={{ width: `${Math.min(100, (r.value / scaleMax) * 100)}%`, height: '100%', background: r.color }} />
+          </div>
+          <span className="mono" style={{ width: 60, fontSize: 12, textAlign: 'right', flexShrink: 0 }}>{r.text}</span>
+        </div>
+      ))}
+      <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+        {timedOut ? (
+          <>
+            {sec(thresholdMs)} 안에 완료되지 않아 측정이 중단됐습니다 — <strong>이 실행에서 가장 느린 축</strong>이며, 완료된
+            페이지 중앙값({sec(timing.median)})의 {timing.median > 0 ? `${(thresholdMs / timing.median).toFixed(1)}배 이상` : '-'}입니다.
+          </>
+        ) : (
+          <>
+            이 실행에서 검사한 {timing.count}개 페이지 중 느린 순 {slowerRank}번째
+            {percentile <= 25 ? <> — <strong>가장 느린 축(상위 {percentile}%)</strong>에 속합니다</> : ' (느리지 않은 편)'}.
+            실행 중앙값의 {timing.median > 0 ? (displayMs / timing.median).toFixed(1) : '-'}배입니다.
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Web Vitals 지표별 막대 — 측정값을 Google 공식 기준선(Good/Poor)과 한 축에서 비교한다.
+ * 등급 색: 좋음(초록) / 개선 필요(주황) / 나쁨(빨강) — web.dev 3단계 분류 그대로.
+ */
+function WebVitalsBreakdown({ detail }: { detail: Record<string, unknown> }) {
+  const ratings = (detail.ratings as Partial<Record<WebVitalMetric, WebVitalRating>>) ?? {};
+  const valueOf: Record<WebVitalMetric, number | null> = {
+    lcp: typeof detail.lcpMs === 'number' ? (detail.lcpMs as number) : null,
+    cls: typeof detail.clsScore === 'number' ? (detail.clsScore as number) : null,
+    fcp: typeof detail.fcpMs === 'number' ? (detail.fcpMs as number) : null,
+    ttfb: typeof detail.ttfbMs === 'number' ? (detail.ttfbMs as number) : null,
+  };
+  const RATING_LABEL: Record<WebVitalRating, string> = { good: '좋음', needsImprovement: '개선 필요', poor: '나쁨' };
+  const RATING_COLOR: Record<WebVitalRating, string> = { good: 'var(--pass)', needsImprovement: '#d97706', poor: 'var(--fail)' };
+  const fmt = (m: WebVitalMetric, v: number) =>
+    WEB_VITAL_THRESHOLDS[m].unit === 'score' ? String(v) : v < 1000 ? `${Math.round(v)}ms` : `${(v / 1000).toFixed(1)}초`;
+  const metrics = (Object.keys(WEB_VITAL_THRESHOLDS) as WebVitalMetric[]).filter((m) => valueOf[m] !== null);
+  if (metrics.length === 0) return null;
+  return (
+    <div style={{ margin: '4px 0 12px', padding: '12px 14px', border: '1px solid var(--line)', borderRadius: 8, background: '#fafbfc' }}>
+      <div className="section-label" style={{ marginBottom: 8 }}>Web Vitals — Google 공식 기준 대비</div>
+      {metrics.map((m) => {
+        const t = WEB_VITAL_THRESHOLDS[m];
+        const v = valueOf[m]!;
+        const r = ratings[m] ?? 'good';
+        const scaleMax = Math.max(v, t.poor) * 1.25;
+        const pct = (x: number) => Math.min(100, (x / scaleMax) * 100);
+        return (
+          <div key={m} style={{ marginBottom: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 3 }}>
+              <span>{t.label}</span>
+              <span className="mono" style={{ color: RATING_COLOR[r], fontWeight: 600 }}>
+                {fmt(m, v)} · {RATING_LABEL[r]}
+              </span>
+            </div>
+            <div style={{ position: 'relative', height: 14, background: '#eef0f3', borderRadius: 7 }}>
+              <div
+                style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${pct(v)}%`, background: RATING_COLOR[r], borderRadius: 7 }}
+              />
+              <div
+                title={`Good 기준: ${fmt(m, t.good)} 이하`}
+                style={{ position: 'absolute', left: `${pct(t.good)}%`, top: -3, bottom: -3, width: 2, background: 'var(--pass)' }}
+              />
+              <div
+                title={`Poor 기준: ${fmt(m, t.poor)} 초과`}
+                style={{ position: 'absolute', left: `${pct(t.poor)}%`, top: -3, bottom: -3, width: 2, background: 'var(--fail)' }}
+              />
+            </div>
+            <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
+              Good ≤ {fmt(m, t.good)} · Poor &gt; {fmt(m, t.poor)}
+            </div>
+          </div>
+        );
+      })}
+      <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+        기준 출처:{' '}
+        <a href="https://web.dev/articles/vitals" target="_blank" rel="noreferrer">
+          Google web.dev — Web Vitals
+        </a>{' '}
+        공식 경계값. 원래 실사용자 데이터의 75퍼센타일 판정용이며, 여기서는 자동화 1회 측정에 참고 기준으로 적용했습니다.
+      </div>
+    </div>
+  );
+}
+
+function FindingModal({
+  finding,
+  timing,
+  loadTiming,
+  runId,
+  allowDeepRecheck,
+  onClose,
+}: {
+  finding: FindingRow;
+  timing?: TimingStats;
+  loadTiming?: TimingStats;
+  runId?: string;
+  allowDeepRecheck?: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="spread">
+          <h3>
+            <span className="badge-level">{finding.level}</span> <span className="mono">{finding.checkId}</span>{' '}
+            <VerdictBadge verdict={finding.verdict} />
+          </h3>
+          <button className="btn btn-ghost btn-sm" onClick={onClose}>닫기</button>
+        </div>
+        <p style={{ margin: '8px 0' }}>
+          {finding.page?.semanticName} ·{' '}
+          {finding.page?.url && <ExtLink url={finding.page.url} className="mono" style={{ fontSize: 12 }} />}
+          {finding.page?.url && runId && allowDeepRecheck && (
+            <button
+              className="btn btn-ghost btn-sm"
+              style={{ marginLeft: 8 }}
+              title="이 페이지만 FULL 레벨 + 딥 설정으로 즉시 재검사합니다"
+              onClick={() => startDeepRecheck(runId, finding.page!.url)}
+            >
+              🔬 이 페이지 정밀 재검사
+            </button>
+          )}
+        </p>
+        {typeof finding.detail.targetUrl === 'string' && (
+          <p style={{ margin: '4px 0 8px' }} >
+            대상 링크: <ExtLink url={finding.detail.targetUrl} style={{ fontSize: 12 }} />
+          </p>
+        )}
+        <div className={`finding-summary verdict-${finding.verdict.toLowerCase()}`}>{explainFinding(finding)}</div>
+        {finding.checkId === 'http.responseTime' && typeof finding.detail.responseTimeMs === 'number' && (
+          <TimingComparison
+            ms={finding.detail.responseTimeMs as number}
+            thresholdMs={(finding.detail.thresholdMs as number) ?? 10000}
+            timing={timing ?? null}
+            title="응답 시간 비교"
+            thresholdLabel="임계치"
+          />
+        )}
+        {finding.checkId === 'page.loadEvent' && (
+          <TimingComparison
+            ms={typeof finding.detail.loadTimeMs === 'number' ? (finding.detail.loadTimeMs as number) : null}
+            thresholdMs={(finding.detail.timeoutMs as number) ?? 15000}
+            timing={loadTiming ?? null}
+            title="로드 완료 시간 비교"
+            thresholdLabel="대기 한도"
+          />
+        )}
+        {finding.checkId === 'page.webVitals' && <WebVitalsBreakdown detail={finding.detail} />}
+        <div className="section-label">상세 정보</div>
+        <pre>{JSON.stringify(finding.detail, null, 2)}</pre>
+        {finding.traceKey && (
+          <p style={{ margin: '10px 0' }}>
+            <a href={`/api/findings/${finding.id}/trace`} download>
+              🧭 Playwright Trace 다운로드 (trace.playwright.dev 에서 열기)
+            </a>
+          </p>
+        )}
+        {finding.screenshotKey && (
+          <>
+            {(() => {
+              type Rect = { x: number; y: number; width: number; height: number };
+              const rects =
+                (finding.detail.evidenceRects as Rect[] | undefined) ??
+                ((finding.detail.evidenceRect as Rect | undefined) ? [finding.detail.evidenceRect as Rect] : []);
+              return (
+                <>
+                  <div className="section-label" style={{ marginTop: 10 }}>
+                    스크린샷
+                    {rects.length > 0 &&
+                      ` — 문제 위치 ${rects.length}곳이 빨간 박스로 표시됩니다`}
+                  </div>
+                  <EvidenceScreenshot findingId={finding.id} rects={rects} />
+                </>
+              );
+            })()}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ================= AI 요약 탭 ================= */
+
+interface BusinessSummary {
+  overview?: string;
+  byArea?: { semanticName: string; summary: string; userImpact: string; verdict: string }[];
+  recommendations?: string[];
+  verdictGuide?: string;
+}
+
+function AISummaryTab({ runId }: { runId: string }) {
+  const [summary, setSummary] = useState<AISummary | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    api
+      .get<AISummary>(`/api/runs/${runId}/summary?audience=BUSINESS`)
+      .then((s) => {
+        setSummary(s);
+        setNotFound(false);
+      })
+      .catch(() => setNotFound(true));
+  }, [runId, reloadKey]);
+
+  // 생성 중이면 4초 간격으로 상태를 다시 확인 (완료되면 자동 표시)
+  useEffect(() => {
+    if (summary?.status !== 'PENDING') return;
+    const t = setInterval(() => setReloadKey((k) => k + 1), 4000);
+    return () => clearInterval(t);
+  }, [summary?.status]);
+
+  const regenerate = async () => {
+    try {
+      await api.post(`/api/runs/${runId}/summarize`, {});
+      setSummary((s) => (s ? { ...s, status: 'PENDING' } : s));
+      setNotFound(false);
+      setTimeout(() => setReloadKey((k) => k + 1), 500);
+    } catch (err) {
+      alert((err as Error).message);
+    }
+  };
+  const regenerateButton = (
+    <div style={{ marginTop: 10 }}>
+      <button className="btn" onClick={regenerate} title="Jira 초안도 함께 생성됩니다">
+        ✨ AI 요약 생성
+      </button>
+    </div>
+  );
+
+  if (notFound)
+    return (
+      <div className="card empty">
+        AI 요약이 아직 생성되지 않았습니다.
+        {regenerateButton}
+      </div>
+    );
+  if (!summary) return <div className="card empty">불러오는 중…</div>;
+  if (summary.status === 'SKIPPED')
+    return (
+      <div className="card empty">
+        AI 요약이 꺼져 있습니다. 프로젝트 루트의 <span className="mono">.env</span> 파일에{' '}
+        <span className="mono">ANTHROPIC_API_KEY</span>를 설정하고 서버를 재시작하면 이후 검사부터 자동 생성됩니다. 키 설정
+        후 아래 버튼으로 이 실행의 요약을 바로 만들 수도 있습니다. (규칙 기반 검사 결과에는 영향 없음)
+        {regenerateButton}
+      </div>
+    );
+  if (summary.status === 'PENDING') return <div className="card empty">AI 요약 생성 중… 완료되면 자동으로 표시됩니다.</div>;
+  if (summary.status === 'FAILED')
+    return (
+      <div className="card empty">
+        AI 요약 생성에 실패했습니다. 규칙 기반 결과(검사 결과 탭)를 이용하거나 다시 시도해 주세요.
+        {regenerateButton}
+      </div>
+    );
+
+  const content = summary.content as BusinessSummary;
+  return (
+    <div className="card">
+      <h3>비즈니스 요약</h3>
+      {content.overview && <p style={{ marginBottom: 14 }}>{content.overview}</p>}
+      {content.byArea && content.byArea.length > 0 && (
+        <table className="table" style={{ marginBottom: 14 }}>
+          <thead>
+            <tr>
+              <th>영역</th>
+              <th>내용</th>
+              <th>예상 사용자 영향</th>
+              <th>구분</th>
+            </tr>
+          </thead>
+          <tbody>
+            {content.byArea.map((area, i) => (
+              <tr key={i}>
+                <td style={{ fontWeight: 600 }}>{area.semanticName}</td>
+                <td>{area.summary}</td>
+                <td>{area.userImpact}</td>
+                <td><VerdictBadge verdict={area.verdict as never} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {content.recommendations && content.recommendations.length > 0 && (
+        <>
+          <div className="section-label">권장 후속 조치</div>
+          <ul style={{ paddingLeft: 20, marginBottom: 12 }}>
+            {content.recommendations.map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {content.verdictGuide && <p className="muted">{content.verdictGuide}</p>}
+      <p className="muted" style={{ marginTop: 10, fontSize: 12 }}>
+        모델 {summary.model} · 판정은 규칙 엔진이 확정하며 AI는 설명만 담당합니다.
+      </p>
+    </div>
+  );
+}
+
+/* ================= Jira 초안 탭 ================= */
+
+interface JiraTicket {
+  findingIds: string[];
+  title: string;
+  description: string;
+  reproSteps: string[];
+  evidence: string;
+  severity: string;
+}
+
+function JiraTab({ runId }: { runId: string }) {
+  const [summary, setSummary] = useState<AISummary | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [copied, setCopied] = useState<number | null>(null);
+
+  useEffect(() => {
+    api
+      .get<AISummary>(`/api/runs/${runId}/summary?audience=JIRA_DRAFT`)
+      .then(setSummary)
+      .catch(() => setNotFound(true));
+  }, [runId]);
+
+  if (notFound || !summary) return <div className="card empty">Jira 초안이 아직 없습니다.</div>;
+  if (summary.status !== 'DONE')
+    return <div className="card empty">Jira 초안 상태: {summary.status} — AI 요약 설정을 확인해 주세요.</div>;
+
+  const tickets = ((summary.content as { tickets?: JiraTicket[] })?.tickets ?? []) as JiraTicket[];
+  if (tickets.length === 0) return <div className="card empty">FAIL 항목이 없어 생성된 티켓 초안이 없습니다. 🎉</div>;
+
+  function copyTicket(ticket: JiraTicket, index: number) {
+    const text = [
+      `제목: ${ticket.title}`,
+      `심각도: ${ticket.severity}`,
+      '',
+      ticket.description,
+      '',
+      '재현 경로:',
+      ...ticket.reproSteps.map((s, i) => `${i + 1}. ${s}`),
+      '',
+      `증적: ${ticket.evidence}`,
+    ].join('\n');
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(index);
+      setTimeout(() => setCopied(null), 1500);
+    });
+  }
+
+  return (
+    <>
+      {tickets.map((ticket, i) => (
+        <div className="card" key={i}>
+          <div className="spread">
+            <h3 style={{ marginBottom: 0 }}>{ticket.title}</h3>
+            <div className="row">
+              <span className={`badge ${ticket.severity === 'High' ? 'badge-fail' : ticket.severity === 'Medium' ? 'badge-data' : 'badge-muted'}`}>
+                {ticket.severity}
+              </span>
+              <button className="btn btn-ghost btn-sm" onClick={() => copyTicket(ticket, i)}>
+                {copied === i ? '복사됨 ✓' : '티켓 내용 복사'}
+              </button>
+            </div>
+          </div>
+          <p style={{ margin: '10px 0' }}>{ticket.description}</p>
+          <div className="section-label">재현 경로</div>
+          <ol style={{ paddingLeft: 20, marginBottom: 10 }}>
+            {ticket.reproSteps.map((step, j) => (
+              <li key={j}>{step}</li>
+            ))}
+          </ol>
+          <p className="muted" style={{ fontSize: 12.5 }}>{ticket.evidence}</p>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/* ================= 링크 검사 탭 ================= */
+
+const LINK_CATEGORY_LABEL: Record<string, string> = {
+  ONEWEB_IN_SCOPE: '검사 범위 내',
+  ONEWEB_OUT_SCOPE: '범위 밖 OneWeb',
+  LEGACY: 'Legacy',
+  EXTERNAL: '외부',
+};
+
+function LinkTab({ runId }: { runId: string }) {
+  const [links, setLinks] = useState<LinkCheck[]>([]);
+  useEffect(() => {
+    api.get<LinkCheck[]>(`/api/runs/${runId}/linkchecks`).then((list) =>
+      // 깨진 링크(도달 불가/4xx 이상)가 위로 오도록 정렬
+      setLinks([...list].sort((a, b) => Number(a.reachable) - Number(b.reachable))),
+    );
+  }, [runId]);
+
+  const checkedLinks = links.filter((l) => l.httpStatus !== null);
+  if (links.length === 0) return <div className="card empty">기록된 외부/Legacy 링크가 없습니다.</div>;
+
+  return (
+    <div className="card">
+      <h3>링크 도달성 ({checkedLinks.length}/{links.length} 검사됨)</h3>
+      {checkedLinks.length === 0 && (
+        <p className="muted" style={{ marginBottom: 10 }}>
+          링크 도달성 검사는 FULL 범위 실행에서만 수행됩니다. 아래는 탐색 중 발견된 링크 목록입니다.
+        </p>
+      )}
+      <table className="table">
+        <thead>
+          <tr>
+            <th>상태</th>
+            <th>HTTP</th>
+            <th>분류</th>
+            <th>URL</th>
+          </tr>
+        </thead>
+        <tbody>
+          {[...links]
+            .sort((a, b) => Number(a.reachable) - Number(b.reachable))
+            .slice(0, 300)
+            .map((link) => (
+              <tr key={link.id}>
+                <td>
+                  {link.httpStatus === null ? (
+                    <span className="badge badge-muted">미검사</span>
+                  ) : link.reachable ? (
+                    <span className="badge badge-pass">정상</span>
+                  ) : (
+                    <span className="badge badge-fail">도달 불가</span>
+                  )}
+                </td>
+                <td className="mono">{link.httpStatus ?? '-'}</td>
+                <td>{LINK_CATEGORY_LABEL[link.category] ?? link.category}</td>
+                <td className="mono"><ExtLink url={link.targetUrl} /></td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
