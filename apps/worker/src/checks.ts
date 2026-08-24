@@ -469,6 +469,20 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
 
 /* ================= L2 ================= */
 
+/**
+ * 시나리오 대상 로케이터 — CSS 셀렉터 또는 "화면에 보이는 텍스트"(targetText)로 지정.
+ * targetText는 비개발자용: Playwright 텍스트 엔진이 해당 문구를 담은 가장 작은 요소를 찾는다.
+ */
+function targetLocator(page: Page, t: { selector?: string; targetText?: string }) {
+  if (t.selector) return page.locator(t.selector);
+  return page.getByText(t.targetText ?? '', { exact: false });
+}
+
+/** finding detail에 대상 지정 방식을 기록 (selector 또는 targetText 중 쓰인 쪽) */
+function targetDetail(t: { selector?: string; targetText?: string }): Record<string, string> {
+  return { ...(t.selector ? { selector: t.selector } : {}), ...(t.targetText ? { targetText: t.targetText } : {}) };
+}
+
 async function runL2(
   page: Page,
   scenarios: CheckScenarios,
@@ -490,15 +504,15 @@ async function runL2(
       detail: { selector: check.selector, found: count },
     });
   }
-  // 템플릿별 필수 컴포넌트 (선언형, FR-4.2)
+  // 템플릿별 필수 컴포넌트 (선언형, FR-4.2) — 셀렉터 또는 화면 텍스트로 지정
   for (const check of scenarios.L2 ?? []) {
-    const count = await page.locator(check.selector).count().catch(() => 0);
+    const count = await targetLocator(page, check).count().catch(() => 0);
     const required = check.required !== false;
     findings.push({
       level: 'L2',
       checkId: check.checkId,
       verdict: count > 0 ? 'PASS' : required ? 'FAIL' : 'NEEDS_REVIEW',
-      detail: { selector: check.selector, found: count, required },
+      detail: { ...targetDetail(check), found: count, required },
     });
   }
 }
@@ -983,19 +997,18 @@ async function runL3(
     })
     .catch(() => {});
 
-  // 템플릿별 선언형 L3 검사
+  // 템플릿별 선언형 L3 검사 — 대상은 셀렉터 또는 화면 텍스트로 지정
   for (const check of scenarios.L3 ?? []) {
-    if (!check.selector || !check.rule) {
+    if ((!check.selector && !check.targetText) || !check.rule) {
       findings.push({
         level: 'L3',
         checkId: check.checkId,
         verdict: 'NEEDS_REVIEW',
-        detail: { note: 'selector 또는 rule 미정의 — 자동 판정 불가', check },
+        detail: { note: '대상(selector/targetText) 또는 rule 미정의 — 자동 판정 불가', check },
       });
       continue;
     }
-    const texts: string[] = await page
-      .locator(check.selector)
+    const texts: string[] = await targetLocator(page, check)
       .allInnerTexts()
       .catch(() => [] as string[]);
 
@@ -1016,7 +1029,7 @@ async function runL3(
           level: 'L3',
           checkId: check.checkId,
           verdict: 'FAIL',
-          detail: { selector: check.selector, note: '가격 요소를 찾지 못함' },
+          detail: { ...targetDetail(check), note: '가격 요소를 찾지 못함' },
         });
         continue;
       }
@@ -1033,7 +1046,7 @@ async function runL3(
         level: 'L3',
         checkId: check.checkId,
         verdict: empty ? 'FAIL' : 'PASS',
-        detail: { selector: check.selector, found: texts.length },
+        detail: { ...targetDetail(check), found: texts.length },
       });
     } else {
       findings.push({
@@ -1084,33 +1097,36 @@ async function runL4(page: Page, scenarios: CheckScenarios, findings: PendingFin
 
 async function executeStep(page: Page, step: L4Step): Promise<void> {
   const timeout = step.timeoutMs ?? 10000;
+  // 대상은 CSS 셀렉터 또는 화면 텍스트(targetText)로 지정된다
+  const target = () => targetLocator(page, step).first();
+  const targetLabel = step.selector ?? `텍스트 "${step.targetText}"`;
   switch (step.action) {
     case 'click':
-      await page.locator(step.selector!).first().click({ timeout });
+      await target().click({ timeout });
       break;
     case 'hover':
-      await page.locator(step.selector!).first().hover({ timeout });
+      await target().hover({ timeout });
       break;
     case 'waitForUrl':
       await page.waitForURL(step.pattern!, { timeout });
       break;
     case 'waitForSelector':
-      await page.locator(step.selector!).first().waitFor({ state: 'visible', timeout });
+      await target().waitFor({ state: 'visible', timeout });
       break;
     case 'assertVisible': {
-      const visible = await page.locator(step.selector!).first().isVisible();
-      if (!visible) throw new Error(`요소가 보이지 않음: ${step.selector}`);
+      const visible = await target().isVisible();
+      if (!visible) throw new Error(`요소가 보이지 않음: ${targetLabel}`);
       break;
     }
     case 'assertText': {
-      const text = await page.locator(step.selector!).first().innerText({ timeout });
+      const text = await target().innerText({ timeout });
       if (!text.includes(step.text!)) {
         throw new Error(`텍스트 불일치: "${step.text}" not in "${text.slice(0, 100)}"`);
       }
       break;
     }
     case 'scrollIntoView':
-      await page.locator(step.selector!).first().scrollIntoViewIfNeeded({ timeout });
+      await target().scrollIntoViewIfNeeded({ timeout });
       break;
     default:
       // 화이트리스트 밖 액션은 여기 도달 전 검증에서 걸러지지만 이중 방어

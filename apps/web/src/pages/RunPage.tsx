@@ -69,8 +69,8 @@ function DeepRecheckBanner({ run }: { run: Run }) {
 
   if (!target) return null;
   return (
-    <div className="card" style={{ borderLeft: '4px solid var(--accent)' }}>
-      <h3 style={{ marginBottom: 4 }}>🔬 정밀 재검사</h3>
+    <div className="card" style={{ border: '1px solid var(--accent)' }}>
+      <h3 style={{ marginBottom: 4 }}>정밀 재검사</h3>
       <div className="muted" style={{ fontSize: 13 }}>
         대상 1페이지: <ExtLink url={target.url} className="mono" style={{ fontSize: 12 }} />
         {target.originRunId && (
@@ -215,12 +215,15 @@ export default function RunPage({ runId }: { runId: string }) {
         >
           탐색 URL 목록 ({run.startUrls.length}) {showStartUrls ? '▾' : '▸'}
         </button>
-        {showStartUrls &&
-          run.startUrls.map((u) => (
-            <div key={u} className="mono" style={{ fontSize: 12, marginTop: 2 }}>
-              <ExtLink url={u} />
-            </div>
-          ))}
+        {showStartUrls && (
+          <div className="url-list" style={{ marginTop: 8, background: '#fff' }}>
+            {run.startUrls.map((u) => (
+              <div key={u}>
+                <ExtLink url={u} />
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {run.deepTarget && <DeepRecheckBanner run={run} />}
@@ -347,11 +350,11 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
       <div className="spread">
         <h3>검사 범위 승인</h3>
         <span className="muted">
-          템플릿 {selectedCount}/{templates.length}개 선택 · 검사 예정 약 <strong className="mono">{pageEstimate}</strong>페이지
+          페이지 유형 {selectedCount}/{templates.length}개 선택 · 검사 예정 약 <strong className="mono">{pageEstimate}</strong>페이지
         </span>
       </div>
       <p className="muted" style={{ margin: '6px 0 14px' }}>
-        발견된 페이지 유형(템플릿) 목록입니다. 검사에서 뺄 유형은 체크를 해제하세요. 이름을 클릭하면 알기 쉬운 명칭으로 바꿀 수 있어요.
+        발견된 페이지 유형 목록입니다. 검사에서 뺄 유형은 체크를 해제하세요. 이름을 클릭하면 알기 쉬운 명칭으로 바꿀 수 있어요.
       </p>
 
       <table className="table">
@@ -362,7 +365,7 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
             <th>URL 패턴</th>
             <th>페이지 수</th>
             <th>샘플링</th>
-            <th>Identity 파라미터</th>
+            <th>페이지 구분 파라미터</th>
             <th></th>
           </tr>
         </thead>
@@ -472,7 +475,7 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
             </tr>
             {expanded[t.id] && (
               <tr>
-                <td colSpan={7} style={{ padding: '0 8px 10px' }}>
+                <td colSpan={7} style={{ padding: '10px 8px' }}>
                   {instanceUrls[t.id] === 'loading' || instanceUrls[t.id] === undefined ? (
                     <div className="muted" style={{ padding: 8 }}>URL 불러오는 중…</div>
                   ) : (
@@ -574,9 +577,9 @@ function ErrorJobsNotice({ runId }: { runId: string }) {
 
   if (errorJobs.length === 0) return null;
   return (
-    <div className="card" style={{ borderLeft: '4px solid var(--review)' }}>
+    <div className="card" style={{ border: '1px solid var(--review)' }}>
       <div className="spread">
-        <h3 style={{ marginBottom: 0 }}>⚠ 검사 불능 {errorJobs.length}페이지</h3>
+        <h3 style={{ marginBottom: 0 }}>검사 불능 {errorJobs.length}페이지</h3>
         <button className="btn btn-ghost btn-sm" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
           {open ? '접기 ▾' : '목록 보기 ▸'}
         </button>
@@ -632,8 +635,7 @@ function VerdictGuideModal({ onClose }: { onClose: () => void }) {
           <button className="btn btn-ghost btn-sm" onClick={onClose}>닫기</button>
         </div>
         <p className="muted" style={{ margin: '10px 0 14px' }}>
-          검사는 L0 도달성 → L1 렌더링 → L2 구조 → L3 콘텐츠 → L4 동선 순서로 수행되며,
-          모든 판정은 규칙 엔진이 내립니다 (AI는 결과를 요약만 할 뿐 판정을 바꾸지 못합니다).
+          검사는 L0 도달성 → L1 렌더링 → L2 구조 → L3 콘텐츠 → L4 동선 순서로 수행됩니다.
         </p>
         {items.map((it) => (
           <div key={it.name} style={{ display: 'flex', gap: 10, marginBottom: 12, alignItems: 'flex-start' }}>
@@ -645,7 +647,7 @@ function VerdictGuideModal({ onClose }: { onClose: () => void }) {
           </div>
         ))}
         <div className="hint" style={{ marginTop: 14 }}>
-          💡 각 검사 결과 행을 클릭하면, 그 항목이 <strong>왜 이 판정을 받았는지</strong> 구체적인 기준과 함께 설명됩니다.
+          각 검사 결과 행을 클릭하면, 그 항목이 <strong>왜 이 판정을 받았는지</strong> 구체적인 기준과 함께 설명됩니다.
         </div>
       </div>
     </div>
@@ -664,7 +666,7 @@ function ResultsView({ run }: { run: Run }) {
         <div className="spread" style={{ alignItems: 'center', marginTop: 10 }}>
           <VerdictLegend stats={run.stats} />
           <button className="btn btn-ghost btn-sm" onClick={() => setShowGuide(true)} title="판정 분류가 어떤 기준인지 안내">
-            판정 기준 ⓘ
+            판정 기준 <span className="info-icon" aria-hidden="true" style={{ marginLeft: 2 }}>i</span>
           </button>
         </div>
         {showGuide && <VerdictGuideModal onClose={() => setShowGuide(false)} />}
@@ -685,7 +687,8 @@ function ResultsView({ run }: { run: Run }) {
       </div>
       {tab === 'results' && <FindingsTable run={run} />}
       {tab === 'ai' && <AISummaryTab runId={run.id} />}
-      {tab === 'jira' && <JiraTab runId={run.id} />}
+      {tab === 'jira' &&
+        (SHOW_JIRA_DRAFT ? <JiraTab runId={run.id} /> : <div className="card empty">추후 업데이트 예정입니다.</div>)}
       {tab === 'links' && <LinkTab runId={run.id} />}
     </>
   );
@@ -734,6 +737,7 @@ function FindingsTable({ run }: { run: Run }) {
   const [verdictFilter, setVerdictFilter] = useState('');
   const [levelFilter, setLevelFilter] = useState('');
   const [diffFilter, setDiffFilter] = useState('');
+  const [checkFilter, setCheckFilter] = useState('');
   const [selected, setSelected] = useState<FindingRow | null>(null);
   const [showPass, setShowPass] = useState(false);
 
@@ -741,17 +745,72 @@ function FindingsTable({ run }: { run: Run }) {
     api.get<FindingRow[]>(`/api/runs/${run.id}/findings`).then(setFindings);
   }, [run.id]);
 
+  // 검사 항목 계열: 'chrome.link:<주소>'처럼 뒤에 개별 값이 붙는 항목은 접두어로 묶는다
+  const checkFamilyOf = (checkId: string) => checkId.split(':')[0];
+
+  // 검사 항목 필터 표시용 한국어 라벨 (미등록 항목 — 사용자 정의 검사 등 — 은 원래 이름 그대로)
+  const CHECK_FAMILY_LABEL: Record<string, string> = {
+    'http.reachable': '페이지 접속',
+    'http.status': 'HTTP 응답 상태',
+    'http.redirects': '리다이렉트 횟수',
+    'http.responseTime': '응답 시간',
+    'levels.skipped': '상위 검사 건너뜀',
+    'page.webVitals': '성능 지표 (Web Vitals)',
+    'page.loadEvent': '로딩 완료 시간',
+    'js.exception': '스크립트 오류',
+    'console.error': '콘솔 오류',
+    'resource.failed': '리소스 로드 실패',
+    'change.unchanged': '변경 없음 (검사 생략)',
+    'structure.header': '헤더 구조',
+    'structure.gnb': '주 메뉴(GNB) 구조',
+    'structure.footer': '푸터 구조',
+    'image.loaded': '깨진 이미지',
+    'image.placeholder': '대체 이미지 노출',
+    'image.suspect': '의심 이미지',
+    'image.duplicate': '동일 컴포넌트 반복',
+    'overlay.explored': '모달 탐색 요약',
+    'overlay.image.loaded': '모달 내 깨진 이미지',
+    'overlay.image.placeholder': '모달 내 대체 이미지',
+    'overlay.image.duplicate': '모달 내 컴포넌트 반복',
+    'overlay.image.inconsistent': '모달 내 이미지 일관성',
+    'text.placeholder': '개발용 문구 노출',
+    'chrome.links': '공통 영역 링크 요약',
+    'chrome.link': '공통 영역 링크',
+    'data.signature': '데이터 부족 시그니처',
+  };
+
+  /** checkId → 한국어 표시명. 'overlay.image.loaded:버튼명'처럼 뒤에 붙는 값은 함께 표시 (URL은 생략) */
+  const checkLabelOf = (checkId: string) => {
+    const idx = checkId.indexOf(':');
+    const fam = idx === -1 ? checkId : checkId.slice(0, idx);
+    const suffix = idx === -1 ? '' : checkId.slice(idx + 1);
+    const base =
+      CHECK_FAMILY_LABEL[fam] ?? (fam.startsWith('scenario.') ? `동선 시나리오 (${fam.slice('scenario.'.length)})` : fam);
+    return suffix && !suffix.startsWith('http') ? `${base} — ${suffix}` : base;
+  };
+
   const filtered = useMemo(() => {
     return findings
       .filter((f) => (showPass ? true : f.verdict !== 'PASS'))
       .filter((f) => !verdictFilter || f.verdict === verdictFilter)
       .filter((f) => !levelFilter || f.level === levelFilter)
       .filter((f) => !diffFilter || f.diffTag === diffFilter)
+      .filter((f) => !checkFilter || checkFamilyOf(f.checkId) === checkFilter)
       .sort((a, b) => {
         const order = { FAIL: 0, DATA_ISSUE: 1, NEEDS_REVIEW: 2, PASS: 3 };
         return (order[a.verdict] ?? 9) - (order[b.verdict] ?? 9);
       });
-  }, [findings, verdictFilter, levelFilter, diffFilter, showPass]);
+  }, [findings, verdictFilter, levelFilter, diffFilter, checkFilter, showPass]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 검사 항목 필터 선택지 — 다른 필터(정상 포함 여부 등)와 무관하게 이 실행에 존재하는 계열 전부
+  const checkOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const f of findings) {
+      const fam = checkFamilyOf(f.checkId);
+      counts.set(fam, (counts.get(fam) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [findings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 템플릿(시맨틱 명칭)별 그룹 요약 + 실제 검사한 페이지 URL 목록
   const byTemplate = useMemo(() => {
@@ -827,7 +886,7 @@ function FindingsTable({ run }: { run: Run }) {
               </tr>
               {expandedGroup[g.name] && (
                 <tr>
-                  <td colSpan={6} style={{ padding: '0 8px 10px' }}>
+                  <td colSpan={6} style={{ padding: '10px 8px' }}>
                     <div className="url-list">
                       {g.urls.map((url) => (
                         <div key={url}>
@@ -839,7 +898,7 @@ function FindingsTable({ run }: { run: Run }) {
                               title="이 페이지 정밀 재검사"
                               onClick={() => startDeepRecheck(run.id, url)}
                             >
-                              🔬
+                              재검사
                             </button>
                           )}
                         </div>
@@ -872,6 +931,21 @@ function FindingsTable({ run }: { run: Run }) {
                 <option key={l} value={l}>{l}</option>
               ))}
             </select>
+            <select
+              className="input"
+              style={{ width: 180 }}
+              value={checkFilter}
+              onChange={(e) => setCheckFilter(e.target.value)}
+              aria-label="검사 항목 필터"
+              title="검사 항목(checkId)별로 결과를 좁혀 봅니다"
+            >
+              <option value="">검사 항목 전체</option>
+              {checkOptions.map(([fam]) => (
+                <option key={fam} value={fam}>
+                  {checkLabelOf(fam)}
+                </option>
+              ))}
+            </select>
             <select className="input" style={{ width: 120 }} value={diffFilter} onChange={(e) => setDiffFilter(e.target.value)} aria-label="변화분 필터">
               <option value="">변화 전체</option>
               <option value="NEW_FAIL">신규 결함</option>
@@ -885,7 +959,7 @@ function FindingsTable({ run }: { run: Run }) {
         </div>
 
         {filtered.length === 0 ? (
-          <div className="empty">표시할 결과가 없습니다. {!showPass && '정상(Pass)만 있다면 "정상 포함"을 켜 보세요.'}</div>
+          <div className="empty">표시할 결과가 없습니다. {!showPass && '정상 판정만 있다면 "정상 포함"을 켜 보세요.'}</div>
         ) : (
           <table className="table">
             <thead>
@@ -895,7 +969,6 @@ function FindingsTable({ run }: { run: Run }) {
                 <th>검사 항목</th>
                 <th>페이지</th>
                 <th>변화</th>
-                <th>증적</th>
               </tr>
             </thead>
             <tbody>
@@ -903,7 +976,7 @@ function FindingsTable({ run }: { run: Run }) {
                 <tr key={f.id} className="clickable" onClick={() => setSelected(f)}>
                   <td><VerdictBadge verdict={f.verdict} /></td>
                   <td><span className="badge-level">{f.level}</span></td>
-                  <td className="mono">{f.checkId}</td>
+                  <td>{checkLabelOf(f.checkId)}</td>
                   <td>
                     <div>{f.page?.semanticName}</div>
                     <div className="mono" style={{ fontSize: 11 }}>
@@ -914,9 +987,6 @@ function FindingsTable({ run }: { run: Run }) {
                     {f.diffTag === 'NEW_FAIL' && <span className="badge badge-fail">신규</span>}
                     {f.diffTag === 'RESOLVED' && <span className="badge badge-pass">해결</span>}
                     {f.diffTag === 'PERSISTENT' && <span className="badge badge-data">지속</span>}
-                  </td>
-                  <td className="muted">
-                    {f.screenshotKey && '📷'} {f.traceKey && '🧭'}
                   </td>
                 </tr>
               ))}
@@ -1021,7 +1091,7 @@ function explainFinding(f: FindingRow): string {
     return `이미지뿐 아니라 텍스트(가격·설명 등)까지 완전히 동일한 컴포넌트(카드)가 여러 곳에 반복되고 있습니다${g ? ` (예: ${g.cardCount}곳 동일${g.sampleText ? ` — "${g.sampleText.slice(0, 50)}…"` : ''})` : ''}. 같은 데이터가 중복 노출되거나 렌더링이 잘못됐을 수 있어 확인이 필요합니다. (이미지만 같고 내용이 다른 카드는 정상으로 간주)`;
   }
   if (id === 'overlay.explored')
-    return `버튼을 눌러야 열리는 오버레이(모달) ${d.overlaysOpened}개의 콘텐츠를 검사했고 문제가 없었습니다. (버튼 ${d.buttonsTried}개 시도 — 템플릿 대표 페이지에서 1회 수행)`;
+    return `버튼을 눌러야 열리는 오버레이(모달) ${d.overlaysOpened}개의 콘텐츠를 검사했고 문제가 없었습니다. (버튼 ${d.buttonsTried}개 시도 — 페이지 유형별 대표 페이지에서 1회 수행)`;
   if (id.startsWith('overlay.')) {
     const btn = `'${d.buttonText}' 버튼으로 열리는 화면(모달)`;
     if (id.startsWith('overlay.image.loaded:'))
@@ -1072,10 +1142,12 @@ function explainFinding(f: FindingRow): string {
     return '동선 시나리오 정의에 문제가 있어 실행하지 못했습니다. 상세 정보의 오류 내용을 확인하세요.';
   }
   // 템플릿별 커스텀 검사 (L2 필수 컴포넌트 / L3 콘텐츠 규칙)
-  if (f.level === 'L2')
+  if (f.level === 'L2') {
+    const target = d.selector ?? (d.targetText ? `"${d.targetText}" 문구` : id);
     return pass
       ? '이 페이지 유형에 필수로 정의된 컴포넌트가 정상 존재합니다.'
-      : `이 페이지 유형에 필수로 정의된 컴포넌트(${d.selector ?? id})를 찾지 못했습니다. 화면 구성 요소가 빠졌을 수 있습니다.`;
+      : `이 페이지 유형에 필수로 정의된 컴포넌트(${target})를 찾지 못했습니다. 화면 구성 요소가 빠졌을 수 있습니다.`;
+  }
   if (f.level === 'L3') {
     if (typeof d.rule === 'string' && String(d.rule).startsWith('currency'))
       return pass
@@ -1313,7 +1385,7 @@ function FindingModal({
               title="이 페이지만 FULL 레벨 + 딥 설정으로 즉시 재검사합니다"
               onClick={() => startDeepRecheck(runId, finding.page!.url)}
             >
-              🔬 이 페이지 정밀 재검사
+              이 페이지 정밀 재검사
             </button>
           )}
         </p>
@@ -1347,7 +1419,7 @@ function FindingModal({
         {finding.traceKey && (
           <p style={{ margin: '10px 0' }}>
             <a href={`/api/findings/${finding.id}/trace`} download>
-              🧭 Playwright Trace 다운로드 (trace.playwright.dev 에서 열기)
+              Playwright Trace 다운로드 (trace.playwright.dev 에서 열기)
             </a>
           </p>
         )}
@@ -1418,9 +1490,9 @@ function AISummaryTab({ runId }: { runId: string }) {
     }
   };
   const regenerateButton = (
-    <div style={{ marginTop: 10 }}>
-      <button className="btn" onClick={regenerate} title="Jira 초안도 함께 생성됩니다">
-        ✨ AI 요약 생성
+    <div style={{ marginTop: 12 }}>
+      <button className="btn btn-primary" onClick={regenerate}>
+        AI 요약 생성
       </button>
     </div>
   );
@@ -1436,13 +1508,24 @@ function AISummaryTab({ runId }: { runId: string }) {
   if (summary.status === 'SKIPPED')
     return (
       <div className="card empty">
-        AI 요약이 꺼져 있습니다. 프로젝트 루트의 <span className="mono">.env</span> 파일에{' '}
-        <span className="mono">ANTHROPIC_API_KEY</span>를 설정하고 서버를 재시작하면 이후 검사부터 자동 생성됩니다. 키 설정
-        후 아래 버튼으로 이 실행의 요약을 바로 만들 수도 있습니다. (규칙 기반 검사 결과에는 영향 없음)
+        이 실행의 AI 요약이 아직 없습니다.
         {regenerateButton}
       </div>
     );
-  if (summary.status === 'PENDING') return <div className="card empty">AI 요약 생성 중… 완료되면 자동으로 표시됩니다.</div>;
+  if (summary.status === 'PENDING')
+    return (
+      <div className="card empty">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9 }}>
+          <span className="spinner" aria-hidden="true" />
+          AI 요약 생성 중… 완료되면 자동으로 표시됩니다.
+        </div>
+        <div style={{ maxWidth: 420, margin: '20px auto 0', display: 'grid', gap: 10 }} aria-hidden="true">
+          <div className="skeleton-line" />
+          <div className="skeleton-line" style={{ width: '78%' }} />
+          <div className="skeleton-line" style={{ width: '56%' }} />
+        </div>
+      </div>
+    );
   if (summary.status === 'FAILED')
     return (
       <div className="card empty">
@@ -1489,9 +1572,6 @@ function AISummaryTab({ runId }: { runId: string }) {
         </>
       )}
       {content.verdictGuide && <p className="muted">{content.verdictGuide}</p>}
-      <p className="muted" style={{ marginTop: 10, fontSize: 12 }}>
-        모델 {summary.model} · 판정은 규칙 엔진이 확정하며 AI는 설명만 담당합니다.
-      </p>
     </div>
   );
 }
@@ -1506,6 +1586,10 @@ interface JiraTicket {
   evidence: string;
   severity: string;
 }
+
+/** Jira 초안 기능 노출 여부 — 추후 업데이트 예정이라 잠시 꺼둠 (로직 유지, true로 바꾸면 복귀).
+ *  생성 쪽 스위치는 worker ai.ts의 ENABLE_JIRA_DRAFT. */
+const SHOW_JIRA_DRAFT = false;
 
 function JiraTab({ runId }: { runId: string }) {
   const [summary, setSummary] = useState<AISummary | null>(null);
@@ -1524,7 +1608,7 @@ function JiraTab({ runId }: { runId: string }) {
     return <div className="card empty">Jira 초안 상태: {summary.status} — AI 요약 설정을 확인해 주세요.</div>;
 
   const tickets = ((summary.content as { tickets?: JiraTicket[] })?.tickets ?? []) as JiraTicket[];
-  if (tickets.length === 0) return <div className="card empty">FAIL 항목이 없어 생성된 티켓 초안이 없습니다. 🎉</div>;
+  if (tickets.length === 0) return <div className="card empty">FAIL 항목이 없어 생성된 티켓 초안이 없습니다.</div>;
 
   function copyTicket(ticket: JiraTicket, index: number) {
     const text = [
@@ -1578,7 +1662,7 @@ function JiraTab({ runId }: { runId: string }) {
 const LINK_CATEGORY_LABEL: Record<string, string> = {
   ONEWEB_IN_SCOPE: '검사 범위 내',
   ONEWEB_OUT_SCOPE: '범위 밖 OneWeb',
-  LEGACY: 'Legacy',
+  LEGACY: '레거시',
   EXTERNAL: '외부',
 };
 
@@ -1592,7 +1676,7 @@ function LinkTab({ runId }: { runId: string }) {
   }, [runId]);
 
   const checkedLinks = links.filter((l) => l.httpStatus !== null);
-  if (links.length === 0) return <div className="card empty">기록된 외부/Legacy 링크가 없습니다.</div>;
+  if (links.length === 0) return <div className="card empty">기록된 외부·레거시 링크가 없습니다.</div>;
 
   return (
     <div className="card">

@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 
@@ -76,8 +77,23 @@ async function main(): Promise<void> {
   reloadSchedules({ repo, deps });
 
   await app.listen({ port: PORT, host: '0.0.0.0' });
-  console.log(`\n✅ OneWeb QA API 서버 실행 중: http://localhost:${PORT}`);
-  console.log(`   대시보드(개발): http://localhost:5173\n`);
+  console.log(`\nOneWeb QA 서버 실행 중: http://localhost:${PORT}`);
+  if (fs.existsSync(webDist)) {
+    // 사내망 공유용 주소 안내 (다른 PC에서 접속할 수 있는 IPv4 주소들)
+    const lanIps = Object.values(os.networkInterfaces())
+      .flat()
+      .filter((n): n is os.NetworkInterfaceInfo => !!n && n.family === 'IPv4' && !n.internal)
+      .map((n) => n.address);
+    for (const ip of lanIps) {
+      console.log(`   사내망 접속 주소 (동료 공유용): http://${ip}:${PORT}`);
+    }
+    if (!process.env.API_TOKEN) {
+      console.log('   주의: API_TOKEN이 없어 접속 암호 없이 열려 있습니다 — .env에 API_TOKEN=원하는암호 추가를 권장합니다');
+    }
+    console.log('');
+  } else {
+    console.log(`   대시보드(개발): http://localhost:5173  |  배포 서빙은 npm run serve 사용\n`);
+  }
 }
 
 function cleanupOldEvidence(retentionDays: number): void {

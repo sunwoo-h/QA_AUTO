@@ -13,6 +13,7 @@
     "dev": "concurrently -n api,web -c blue,green \"npm run dev -w apps/api\" \"node scripts/wait-for-api.mjs && npm run dev -w apps/web\"",
     "build": "npm run build -w apps/web",
     "start": "npm run start -w apps/api",
+    "serve": "npm run build && npm run start",
     "test": "npm run test -w packages/shared",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "setup:browser": "playwright install chromium"

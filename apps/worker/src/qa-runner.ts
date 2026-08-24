@@ -19,7 +19,6 @@ import { executePageQA } from './checks.js';
 import { installSafeguards } from './safeguard.js';
 import { runLinkChecks } from './linkcheck.js';
 import { runChromeCheck } from './chrome-check.js';
-import { generateAISummaries } from './ai.js';
 import { normalizeUrl, stableHash } from '@oneweb-qa/shared';
 
 export interface SamplingOverride {
@@ -214,10 +213,8 @@ export async function runQa(
   emit({ type: 'run.status', runId, status: 'COMPLETED', stats });
   log(`Run 완료: PASS ${stats.pass} / FAIL ${stats.fail} / DATA_ISSUE ${stats.dataIssue} / NEEDS_REVIEW ${stats.needsReview}`);
 
-  // ---- AI 요약 (비동기 후처리, 실패해도 Run에 영향 없음 — FR-7.1) ----
-  generateAISummaries(deps, runId).catch((err) => {
-    log(`AI 요약 실패(Run 결과에는 영향 없음): ${(err as Error).message}`);
-  });
+  // AI 요약은 자동 생성하지 않는다 — 결과 화면의 'AI 요약 생성' 버튼(POST /api/runs/:id/summarize)으로만 수행.
+  // (불필요한 API 비용 방지 + 필요한 실행만 사용자가 선택해 요약)
 
   /* ---------------- 내부 함수 ---------------- */
 

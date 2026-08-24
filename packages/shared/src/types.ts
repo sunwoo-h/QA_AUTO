@@ -208,13 +208,18 @@ export interface Schedule {
 
 export interface L2Check {
   checkId: string;
-  selector: string;
+  /** CSS 셀렉터로 대상 지정 (targetText와 둘 중 하나 필수) */
+  selector?: string;
+  /** 화면에 보이는 텍스트로 대상 지정 — 비개발자용 (셀렉터 불필요) */
+  targetText?: string;
   required?: boolean;
 }
 
 export interface L3Check {
   checkId: string;
   selector?: string;
+  /** 화면에 보이는 텍스트로 대상 지정 — 비개발자용 */
+  targetText?: string;
   /** "currency:EUR" | "notEmpty" 등 */
   rule?: string;
 }
@@ -238,7 +243,10 @@ export type L4Action = (typeof ALLOWED_L4_ACTIONS)[number];
 export interface L4Step {
   action: L4Action;
   selector?: string;
+  /** 화면에 보이는 텍스트로 대상 지정 (selector 대안) — 예: "요약 보기" 버튼 */
+  targetText?: string;
   pattern?: string;
+  /** assertText 전용: 기대 문구 */
   text?: string;
   timeoutMs?: number;
 }

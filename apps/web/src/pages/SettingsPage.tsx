@@ -1,6 +1,6 @@
 /** 설정 화면 (FR-8.5): Site Profile CRUD · DATA_ISSUE 시그니처 · 템플릿 검사 정의 · 스케줄 */
 import { useCallback, useEffect, useState } from 'react';
-import type { PageTemplate, Schedule, SiteProfile } from '@oneweb-qa/shared';
+import type { CheckScenarios, L4Action, PageTemplate, Schedule, SiteProfile } from '@oneweb-qa/shared';
 import { api } from '../api';
 import { InfoTip } from '../shared';
 
@@ -21,11 +21,11 @@ export default function SettingsPage() {
   return (
     <>
       <h1 className="page-title">설정</h1>
-      <p className="page-desc">사이트 프로필, 데이터 이슈 시그니처, 템플릿별 검사 정의, 예약 실행을 관리합니다.</p>
+      <p className="page-desc">사이트 프로필, 데이터 부족 시그니처, 페이지 유형별 검사 정의를 관리합니다.</p>
 
       <div className="card">
         <div className="spread">
-          <h3 style={{ marginBottom: 0 }}>Site Profile</h3>
+          <h3 style={{ marginBottom: 0 }}>사이트 프로필</h3>
           <div className="row">
             <select className="input" style={{ width: 260 }} value={selectedId} onChange={(e) => setSelectedId(e.target.value)} aria-label="프로필 선택">
               {profiles.map((p) => (
@@ -37,7 +37,7 @@ export default function SettingsPage() {
               onClick={async () => {
                 const name = prompt('새 프로필 이름 (예: Kia Germany)');
                 if (!name) return;
-                const baseUrl = prompt('base URL (예: https://www.kia.com/de/de)');
+                const baseUrl = prompt('기준 주소 (예: https://www.kia.com/de/de)');
                 if (!baseUrl) return;
                 const created = await api.post<SiteProfile>('/api/site-profiles', { name, baseUrl });
                 load();
@@ -52,10 +52,14 @@ export default function SettingsPage() {
 
       {selected && <ProfileEditor key={selected.id} profile={selected} onSaved={load} />}
       {selected && <TemplateEditor key={`t-${selected.id}`} siteProfileId={selected.id} />}
-      <ScheduleEditor profiles={profiles} />
+      {SHOW_SCHEDULES && <ScheduleEditor profiles={profiles} />}
     </>
   );
 }
+
+/** 예약 실행 UI 노출 여부 — 백엔드 로직·에디터 컴포넌트는 그대로 두고 화면에서만 숨긴다 (추후 재사용 대비).
+ *  다시 켜려면 true로 바꾸면 된다. */
+const SHOW_SCHEDULES = false;
 
 /* ================= 프로필 편집 ================= */
 
@@ -122,8 +126,9 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
   return (
     <div className="card">
       <h3>프로필 상세 — {profile.name}</h3>
-      <div className="row" style={{ alignItems: 'flex-start', gap: 24 }}>
-        <div style={{ flex: 1, minWidth: 280 }}>
+      <div className="profile-grid">
+        <div>
+          <div className="section-label">기본 정보</div>
           <div className="field">
             <label>
               이름
@@ -133,99 +138,96 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
           </div>
           <div className="field">
             <label>
-              Base URL
+              기준 주소
               <InfoTip text="검사 대상 사이트의 기준 주소입니다. 이 주소와 같은 도메인 안에서만 페이지를 탐색합니다." />
             </label>
             <input className="input mono" value={form.baseUrl} onChange={(e) => set('baseUrl', e.target.value)} />
+            <div className="hint">
+              언어(locale)는 탐색 시 자동 감지됩니다 — 현재 감지값: <span className="mono">{profile.locale}</span>
+            </div>
           </div>
+
+          <div className="section-label">탐색 범위</div>
           <div className="field">
             <label>
               탐색 URL (한 줄에 하나)
-              <InfoTip text="페이지 탐색을 시작할 주소 목록입니다. 각 주소에서 최대 탐색 깊이만큼 링크를 따라가며 페이지를 수집합니다. 비워두면 Base URL 하나에서 시작합니다." />
+              <InfoTip text="페이지 탐색을 시작할 주소 목록입니다. 각 주소에서 최대 탐색 깊이만큼 링크를 따라가며 페이지를 수집합니다. 비워두면 기준 주소 하나에서 시작합니다." />
             </label>
             <textarea
               className="input mono"
+              style={{ minHeight: 117 }}
               value={form.startUrls}
               onChange={(e) => set('startUrls', e.target.value)}
               placeholder={'https://www.kia.com/it/it\nhttps://www.kia.com/it/it/commerce/online-sales/configurator/model-list'}
             />
-            <div className="hint">실행·예약 실행 모두 이 목록에서 탐색을 시작합니다.</div>
+            <div className="hint">검사 실행은 이 목록의 주소들에서 탐색을 시작합니다.</div>
           </div>
-          <div className="field">
-            <div className="hint">
-              언어(locale)는 탐색 시 페이지에서 자동 감지되어 검사 브라우저의 언어 설정에 적용됩니다.
-              {' '}현재 감지값: <span className="mono">{profile.locale}</span>
+          {/* 포함·제외는 짝을 이루는 설정이라 나란히 배치 (패턴은 짧아 반폭이면 충분) */}
+          <div className="cap-grid">
+            <div className="field">
+              <label>
+                포함 경로 패턴
+                <InfoTip text="이 경로 패턴에 맞는 페이지만 탐색·검사합니다. 비워두면 도메인 전체를 허용합니다. * 는 아무 문자나 대신하며, 한 줄에 하나씩 적습니다. 예: /it/it*" />
+              </label>
+              <textarea className="input mono" value={form.include} onChange={(e) => set('include', e.target.value)} placeholder="/it/it*" />
+            </div>
+            <div className="field">
+              <label>
+                제외 경로 패턴
+                <InfoTip text="포함 패턴에 맞더라도 여기에 걸리는 경로는 검사하지 않습니다. 예: /it/it/private*" />
+              </label>
+              <textarea className="input mono" value={form.exclude} onChange={(e) => set('exclude', e.target.value)} placeholder="/it/it/private*" />
             </div>
           </div>
           <div className="field">
             <label>
-              Scope 포함 패턴 (한 줄에 하나, * 와일드카드)
-              <InfoTip text="이 경로 패턴에 맞는 페이지만 탐색·검사합니다. 비워두면 도메인 전체를 허용합니다. * 는 아무 문자나 대신합니다. 예: /it/it*" />
+              레거시 도메인
+              <InfoTip text="옛 시스템(레거시) 도메인 목록입니다. 이 도메인의 페이지 안으로는 들어가지 않고, 링크가 살아있는지(도달성)만 확인합니다." />
             </label>
-            <textarea className="input mono" value={form.include} onChange={(e) => set('include', e.target.value)} placeholder="/it/it*" />
-          </div>
-          <div className="field">
-            <label>
-              Scope 제외 패턴
-              <InfoTip text="포함 패턴에 맞더라도 여기에 걸리는 경로는 검사하지 않습니다. 예: /it/it/private*" />
-            </label>
-            <textarea className="input mono" value={form.exclude} onChange={(e) => set('exclude', e.target.value)} placeholder="/it/it/private*" />
-          </div>
-          <div className="field">
-            <label>
-              Legacy 도메인
-              <InfoTip text="옛 시스템 도메인 목록입니다. 이 도메인의 페이지 안으로는 들어가지 않고, 링크가 살아있는지(도달성)만 확인합니다." />
-            </label>
-            <textarea className="input mono" value={form.legacyDomains} onChange={(e) => set('legacyDomains', e.target.value)} placeholder="legacy.kia.com" />
-          </div>
-          <div className="field">
-            <label>
-              추가 Noise 파라미터
-              <InfoTip text="URL에서 지워도 페이지 내용이 달라지지 않는 파라미터(광고 추적용 등)입니다. 여기 등록하면 값이 달라도 같은 페이지로 취급합니다." />
-            </label>
-            <textarea className="input mono" value={form.extraNoiseParams} onChange={(e) => set('extraNoiseParams', e.target.value)} placeholder="sessionId" />
-            <div className="hint">utm_*, gclid, fbclid, mc_*, _ga 는 기본 제거됩니다.</div>
+            <textarea className="input mono" style={{ minHeight: 117 }} value={form.legacyDomains} onChange={(e) => set('legacyDomains', e.target.value)} placeholder="legacy.kia.com" />
           </div>
         </div>
 
-        <div style={{ flex: 1, minWidth: 280 }}>
+        <div>
           <div className="section-label">
-            Safety Cap (부하 예절)
+            안전장치 (부하 제한)
             <InfoTip text="검사가 대상 사이트에 부담을 주지 않도록 탐색량과 속도를 제한하는 안전장치입니다." />
           </div>
-          {(
-            [
-              ['maxDepth', '최대 탐색 깊이', '시작 URL에서 링크를 몇 단계까지 따라갈지 정합니다. 숫자가 클수록 더 깊이, 더 많이 탐색합니다.'],
-              ['maxPagesTotal', '최대 페이지 수', '한 번의 탐색에서 수집할 전체 페이지 수의 상한입니다. 이 수에 도달하면 탐색을 멈춥니다.'],
-              ['maxInstancesPerTemplate', '템플릿당 최대 인스턴스', '같은 유형(템플릿)의 페이지를 최대 몇 개까지 저장할지 정합니다. 파라미터 조합으로 페이지가 폭증하는 것을 막습니다.'],
-              ['requestDelayMs', '요청 간 지연 (ms)', '페이지 요청 사이에 쉬는 시간(밀리초)입니다. 값을 키우면 대상 사이트 부하가 줄어드는 대신 검사가 느려집니다.'],
-              ['concurrency', '동시 브라우저 수', '동시에 여는 브라우저 컨텍스트 수입니다. 높이면 검사가 빨라지지만 사이트와 내 PC의 부하가 커집니다.'],
-              ['maxClicksPerPage', '페이지당 최대 클릭 수 (SPA 탐색)', '링크(a href)가 아닌 버튼·카드 클릭으로만 이동하는 페이지를 찾기 위해, 탐색 중 페이지당 눌러보는 클릭 요소 수의 상한입니다. 0이면 클릭 탐색을 끕니다. 제출·결제류 버튼은 절대 클릭하지 않습니다.'],
-              ['explorePagesPerTemplate', '템플릿당 클릭 탐색 페이지 수', '같은 유형(템플릿)의 페이지 중 몇 곳에서 클릭 탐색을 수행할지 정합니다. 같은 유형은 버튼 구성이 동일해 기본 2곳이면 충분하지만, 페이지마다 버튼의 목적지가 다른 유형(예: 차종별 견적 페이지)이 많은 사이트는 값을 키우면 수집 범위가 넓어집니다. 클릭 탐색은 페이지당 1~2분이 걸리므로 값을 키우면 탐색이 그만큼 느려집니다.'],
-            ] as const
-          ).map(([key, label, tip]) => (
-            <div className="field" key={key}>
-              <label>
-                {label}
-                <InfoTip text={tip} />
-              </label>
-              <input
-                type="number"
-                className="input mono"
-                value={form[key]}
-                onChange={(e) => set(key, Number(e.target.value) as never)}
-              />
-            </div>
-          ))}
+          <div className="cap-grid">
+            {(
+              [
+                ['maxDepth', '최대 탐색 깊이', '시작 URL에서 링크를 몇 단계까지 따라갈지 정합니다. 숫자가 클수록 더 깊이, 더 많이 탐색합니다.'],
+                ['maxPagesTotal', '최대 페이지 수', '한 번의 탐색에서 수집할 전체 페이지 수의 상한입니다. 이 수에 도달하면 탐색을 멈춥니다.'],
+                ['maxInstancesPerTemplate', '유형당 최대 저장 페이지', '같은 유형의 페이지를 최대 몇 개까지 저장할지 정합니다. 파라미터 조합으로 페이지가 폭증하는 것을 막습니다.'],
+                ['requestDelayMs', '요청 간 지연 (ms)', '페이지 요청 사이에 쉬는 시간(밀리초)입니다. 값을 키우면 대상 사이트 부하가 줄어드는 대신 검사가 느려집니다.'],
+                ['concurrency', '동시 브라우저 수', '동시에 여는 브라우저 컨텍스트 수입니다. 높이면 검사가 빨라지지만 사이트와 내 PC의 부하가 커집니다.'],
+                ['maxClicksPerPage', '페이지당 최대 클릭 수', '링크(a href)가 아닌 버튼·카드 클릭으로만 이동하는 페이지를 찾기 위해, 탐색 중 페이지당 눌러보는 클릭 요소 수의 상한입니다. 0이면 클릭 탐색을 끕니다. 제출·결제류 버튼은 절대 클릭하지 않습니다.'],
+                ['explorePagesPerTemplate', '유형당 클릭 탐색 페이지', '같은 유형의 페이지 중 몇 곳에서 클릭 탐색을 수행할지 정합니다. 같은 유형은 버튼 구성이 동일해 기본 2곳이면 충분하지만, 페이지마다 버튼의 목적지가 다른 유형(예: 차종별 견적 페이지)이 많은 사이트는 값을 키우면 수집 범위가 넓어집니다. 클릭 탐색은 페이지당 1~2분이 걸리므로 값을 키우면 탐색이 그만큼 느려집니다.'],
+              ] as const
+            ).map(([key, label, tip]) => (
+              <div className="field" key={key}>
+                <label>
+                  {label}
+                  <InfoTip text={tip} />
+                </label>
+                <input
+                  type="number"
+                  className="input mono"
+                  value={form[key]}
+                  onChange={(e) => set(key, Number(e.target.value) as never)}
+                />
+              </div>
+            ))}
+          </div>
           <div className="field">
-            <label className="row" style={{ gap: 6 }}>
+            <label className="row">
               <input type="checkbox" checked={form.skipUnchanged} onChange={(e) => set('skipUnchanged', e.target.checked)} />
-              변경 없는 페이지는 L2 이상 스킵 (skipUnchanged)
+              변경 없는 페이지는 L2 이상 검사 생략
               <InfoTip text="페이지 내용이 지난 실행과 같으면 구조·콘텐츠·동선 검사(L2~L4)를 건너뛰어 시간을 아낍니다. 도달성·렌더링 검사(L0~L1)는 항상 수행합니다." />
             </label>
           </div>
           <div className="field">
-            <label className="row" style={{ gap: 6 }}>
+            <label className="row">
               <input type="checkbox" checked={form.ignoreRobots} onChange={(e) => set('ignoreRobots', e.target.checked)} />
               robots.txt 무시 (자사 사이트 검사용)
               <InfoTip text="사이트의 크롤링 차단 규칙(robots.txt)을 무시하고 탐색합니다. 검사 권한이 있는 자사 사이트에만 사용하세요." />
@@ -233,11 +235,11 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
           </div>
 
           <div className="section-label" style={{ marginTop: 16 }}>
-            DATA_ISSUE 시그니처
-            <InfoTip text="이 문구나 셀렉터가 페이지에서 발견되면 사이트 결함(FAIL)이 아니라 테스트 데이터 부족(DATA_ISSUE)으로 분류합니다. 예: '판매 중인 모델이 없습니다'" />
+            데이터 부족 시그니처
+            <InfoTip text={"이 문구나 셀렉터가 페이지에서 발견되면 '결함 발견'이 아니라 '데이터 부족'으로 분류합니다. 예: '판매 중인 모델이 없습니다'"} />
           </div>
           <div className="hint" style={{ marginBottom: 8 }}>
-            아래 문구/셀렉터가 페이지에서 발견되면 결함(FAIL)이 아닌 데이터 부족(DATA_ISSUE)으로 분류합니다.
+            아래 문구/셀렉터가 페이지에서 발견되면 '결함 발견'이 아닌 '데이터 부족'으로 분류합니다.
           </div>
           {form.signatures.map((sig, i) => (
             <div className="row" key={i} style={{ marginBottom: 6 }}>
@@ -270,6 +272,16 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
           >
             + 시그니처 추가
           </button>
+
+          <div className="section-label">URL 정규화</div>
+          <div className="field">
+            <label>
+              무시할 URL 파라미터
+              <InfoTip text="URL에서 지워도 페이지 내용이 달라지지 않는 파라미터(광고 추적용 등)입니다. 여기 등록하면 값이 달라도 같은 페이지로 취급합니다." />
+            </label>
+            <textarea className="input mono" value={form.extraNoiseParams} onChange={(e) => set('extraNoiseParams', e.target.value)} placeholder="sessionId" />
+            <div className="hint">utm_*, gclid, fbclid, mc_*, _ga 는 기본 제거됩니다.</div>
+          </div>
         </div>
       </div>
 
@@ -287,34 +299,18 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
 function TemplateEditor({ siteProfileId }: { siteProfileId: string }) {
   const [templates, setTemplates] = useState<(PageTemplate & { instanceCount: number })[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
-  const [error, setError] = useState('');
-
   const load = useCallback(() => {
     api.get<(PageTemplate & { instanceCount: number })[]>(`/api/templates?siteProfileId=${siteProfileId}`).then(setTemplates);
   }, [siteProfileId]);
   useEffect(load, [load]);
 
-  async function saveScenarios(templateId: string) {
-    setError('');
-    try {
-      const parsed = JSON.parse(draft);
-      await api.patch(`/api/templates/${templateId}`, { checkScenarios: parsed });
-      setEditing(null);
-      load();
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  }
-
   if (templates.length === 0) return null;
 
   return (
     <div className="card">
-      <h3>페이지 템플릿 · 검사 시나리오</h3>
+      <h3>페이지 유형 · 검사 시나리오</h3>
       <p className="muted" style={{ marginBottom: 12 }}>
-        템플릿별 L2(필수 컴포넌트)·L3(콘텐츠 규칙)·L4(동선 시나리오) 검사를 JSON으로 정의합니다.
-        제출(submit)·입력(type/fill) 계열 액션은 안전 원칙에 따라 저장 자체가 거부됩니다.
+        페이지 유형별로 이 유형에서만 추가 확인할 기준을 정의합니다.
       </p>
       <table className="table">
         <thead>
@@ -340,18 +336,7 @@ function TemplateEditor({ siteProfileId }: { siteProfileId: string }) {
                 <td className="mono">{t.instanceCount}</td>
                 <td className="mono">{counts.length ? counts.join(' ') : <span className="muted">기본 검사만</span>}</td>
                 <td>
-                  <button
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => {
-                      setEditing(t.id);
-                      setDraft(JSON.stringify(
-                        Object.keys(t.checkScenarios).length ? t.checkScenarios : SCENARIO_EXAMPLE,
-                        null,
-                        2,
-                      ));
-                      setError('');
-                    }}
-                  >
+                  <button className="btn btn-ghost btn-sm" onClick={() => setEditing(editing === t.id ? null : t.id)}>
                     검사 정의 편집
                   </button>
                 </td>
@@ -362,34 +347,398 @@ function TemplateEditor({ siteProfileId }: { siteProfileId: string }) {
       </table>
 
       {editing && (
-        <div style={{ marginTop: 14 }}>
-          <div className="section-label">checkScenarios JSON</div>
-          <textarea className="input mono" style={{ minHeight: 220 }} value={draft} onChange={(e) => setDraft(e.target.value)} />
-          {error && <div className="error-box">{error}</div>}
-          <div className="row" style={{ marginTop: 8 }}>
-            <button className="btn btn-primary btn-sm" onClick={() => saveScenarios(editing)}>저장</button>
-            <button className="btn btn-ghost btn-sm" onClick={() => setEditing(null)}>취소</button>
-          </div>
-        </div>
+        <ScenarioBuilder
+          key={editing}
+          template={templates.find((t) => t.id === editing)!}
+          onCancel={() => setEditing(null)}
+          onSave={async (scenarios) => {
+            await api.patch(`/api/templates/${editing}`, { checkScenarios: scenarios });
+            setEditing(null);
+            load();
+          }}
+        />
       )}
     </div>
   );
 }
 
-const SCENARIO_EXAMPLE = {
-  L2: [{ checkId: 'component.priceArea', selector: "[data-qa='price-summary']", required: true }],
-  L3: [{ checkId: 'price.format', selector: '.price-value', rule: 'currency:EUR' }],
-  L4: [
-    {
-      scenario: 'configurator-flow',
-      steps: [
-        { action: 'click', selector: '[data-model-card]:first-child' },
-        { action: 'waitForUrl', pattern: '**/build-yours*' },
-        { action: 'assertVisible', selector: "[data-qa='trim-selector']" },
-      ],
-    },
-  ],
+/* ---------- 검사 시나리오 폼 빌더 ----------
+   JSON은 저장 형식으로만 쓰고, 사용자는 구조화된 폼으로 편집한다.
+   고급 사용자를 위해 JSON 직접 편집 모드도 토글로 제공. */
+
+const L3_RULES: [string, string][] = [
+  ['notEmpty', '내용이 비어있지 않아야 함'],
+  ['currency:EUR', '가격 형식: 유로 (€ 25.900)'],
+  ['currency:USD', '가격 형식: 달러 ($25,900)'],
+  ['currency:KRW', '가격 형식: 원화 (2,590만원·₩)'],
+  ['currency:GBP', '가격 형식: 파운드 (£25,900)'],
+];
+
+const L4_ACTIONS: { value: L4Action; label: string; needs: 'selector' | 'pattern' | 'selector+text' }[] = [
+  { value: 'click', label: '클릭', needs: 'selector' },
+  { value: 'hover', label: '마우스 올리기', needs: 'selector' },
+  { value: 'waitForUrl', label: 'URL 이동 대기', needs: 'pattern' },
+  { value: 'waitForSelector', label: '요소가 나타날 때까지 대기', needs: 'selector' },
+  { value: 'assertVisible', label: '요소가 보이는지 확인', needs: 'selector' },
+  { value: 'assertText', label: '요소의 문구 확인', needs: 'selector+text' },
+  { value: 'scrollIntoView', label: '요소로 스크롤', needs: 'selector' },
+];
+
+/** 대상 지정 방식: 화면에 보이는 텍스트(비개발자용, 기본) 또는 CSS 셀렉터(고급) */
+type TargetMode = 'text' | 'selector';
+interface L4StepRow { action: L4Action; mode: TargetMode; target: string; pattern: string; text: string }
+interface L4Row { scenario: string; steps: L4StepRow[] }
+
+const modeOf = (t: { selector?: string; targetText?: string }): TargetMode => (t.selector ? 'selector' : 'text');
+const targetOf = (t: { selector?: string; targetText?: string }): string => t.selector ?? t.targetText ?? '';
+/** mode+target → 저장용 {selector} 또는 {targetText} */
+const asTarget = (mode: TargetMode, target: string) =>
+  mode === 'selector' ? { selector: target.trim() } : { targetText: target.trim() };
+
+function TargetModeSelect({ value, onChange }: { value: TargetMode; onChange: (m: TargetMode) => void }) {
+  return (
+    <select
+      className="input"
+      style={{ width: 118, flexShrink: 0 }}
+      value={value}
+      onChange={(e) => onChange(e.target.value as TargetMode)}
+      aria-label="대상 지정 방식"
+      title="화면 텍스트: 화면에 보이는 문구로 요소를 찾습니다 (쉬움) · 셀렉터: CSS 셀렉터로 정확히 지정합니다 (고급)"
+    >
+      <option value="text">화면 텍스트</option>
+      <option value="selector">셀렉터</option>
+    </select>
+  );
+}
+
+const TARGET_PLACEHOLDER: Record<TargetMode, string> = {
+  text: '화면에 보이는 문구 (예: 요약 보기)',
+  selector: 'CSS 셀렉터 (예: .price-summary)',
 };
+
+function ScenarioBuilder({
+  template,
+  onSave,
+  onCancel,
+}: {
+  template: PageTemplate;
+  onSave: (scenarios: CheckScenarios) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const init = template.checkScenarios;
+  const [l2, setL2] = useState(
+    (init.L2 ?? []).map((c) => ({ checkId: c.checkId, mode: modeOf(c), target: targetOf(c), required: c.required ?? true })),
+  );
+  const [l3, setL3] = useState(
+    (init.L3 ?? []).map((c) => ({ checkId: c.checkId, mode: modeOf(c), target: targetOf(c), rule: c.rule ?? 'notEmpty' })),
+  );
+  const [l4, setL4] = useState<L4Row[]>(
+    (init.L4 ?? []).map((s) => ({
+      scenario: s.scenario,
+      steps: s.steps.map((st) => ({
+        action: st.action,
+        mode: modeOf(st),
+        target: targetOf(st),
+        pattern: st.pattern ?? '',
+        text: st.text ?? '',
+      })),
+    })),
+  );
+  const [error, setError] = useState('');
+  const [jsonMode, setJsonMode] = useState(false);
+  const [jsonDraft, setJsonDraft] = useState('');
+  const [aiRequest, setAiRequest] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiNote, setAiNote] = useState('');
+
+  /** AI 초안(CheckScenarios)을 폼 상태로 반영 */
+  const applyDraft = (s: CheckScenarios) => {
+    setL2((s.L2 ?? []).map((c) => ({ checkId: c.checkId, mode: modeOf(c), target: targetOf(c), required: c.required ?? true })));
+    setL3((s.L3 ?? []).map((c) => ({ checkId: c.checkId, mode: modeOf(c), target: targetOf(c), rule: c.rule ?? 'notEmpty' })));
+    setL4(
+      (s.L4 ?? []).map((sc) => ({
+        scenario: sc.scenario,
+        steps: sc.steps.map((st) => ({
+          action: st.action,
+          mode: modeOf(st),
+          target: targetOf(st),
+          pattern: st.pattern ?? '',
+          text: st.text ?? '',
+        })),
+      })),
+    );
+  };
+
+  const generateDraft = async () => {
+    if (!aiRequest.trim()) return;
+    const hasContent = l2.length + l3.length + l4.length > 0;
+    if (hasContent && !window.confirm('현재 폼에 작성된 내용을 AI 초안으로 교체할까요?')) return;
+    setAiLoading(true);
+    setError('');
+    setAiNote('');
+    try {
+      const result = await api.post<{ scenarios: CheckScenarios; contextUrl: string | null }>(
+        `/api/templates/${template.id}/suggest-scenarios`,
+        { request: aiRequest },
+      );
+      applyDraft(result.scenarios);
+      setAiNote(
+        result.contextUrl
+          ? `초안이 채워졌습니다 — 실제 페이지(${result.contextUrl})의 화면 문구를 참고해 생성했습니다. 검토 후 저장하세요.`
+          : '초안이 채워졌습니다 (페이지 관찰 없이 요청 문장 기반). 화면 문구와 일치하는지 확인 후 저장하세요.',
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  /** 폼 상태 → 저장용 CheckScenarios (빈 행은 버림) */
+  const buildScenarios = (): CheckScenarios => {
+    const out: CheckScenarios = {};
+    const l2Rows = l2.filter((r) => r.target.trim());
+    if (l2Rows.length) {
+      out.L2 = l2Rows.map((r, i) => ({
+        checkId: r.checkId.trim() || `component.${i + 1}`,
+        ...asTarget(r.mode, r.target),
+        required: r.required,
+      }));
+    }
+    const l3Rows = l3.filter((r) => r.target.trim());
+    if (l3Rows.length) {
+      out.L3 = l3Rows.map((r, i) => ({
+        checkId: r.checkId.trim() || `content.${i + 1}`,
+        ...asTarget(r.mode, r.target),
+        rule: r.rule,
+      }));
+    }
+    const l4Rows = l4
+      .map((s) => ({
+        scenario: s.scenario.trim() || '동선 검사',
+        steps: s.steps
+          .filter((st) => {
+            const needs = L4_ACTIONS.find((a) => a.value === st.action)?.needs;
+            if (needs === 'pattern') return st.pattern.trim();
+            if (needs === 'selector+text') return st.target.trim() && st.text.trim();
+            return st.target.trim();
+          })
+          .map((st) => {
+            const needs = L4_ACTIONS.find((a) => a.value === st.action)?.needs;
+            return {
+              action: st.action,
+              ...(needs !== 'pattern' && st.target.trim() ? asTarget(st.mode, st.target) : {}),
+              ...(st.pattern.trim() ? { pattern: st.pattern.trim() } : {}),
+              ...(st.text.trim() ? { text: st.text.trim() } : {}),
+            };
+          }),
+      }))
+      .filter((s) => s.steps.length > 0);
+    if (l4Rows.length) out.L4 = l4Rows;
+    return out;
+  };
+
+  const save = async () => {
+    setError('');
+    try {
+      const scenarios = jsonMode ? (JSON.parse(jsonDraft) as CheckScenarios) : buildScenarios();
+      await onSave(scenarios);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const rowStyle = { marginBottom: 6 } as const;
+  const targetInput = (step: L4StepRow, update: (patch: Partial<L4StepRow>) => void) => {
+    const needs = L4_ACTIONS.find((a) => a.value === step.action)?.needs ?? 'selector';
+    if (needs === 'pattern') {
+      return (
+        <input
+          className="input mono"
+          style={{ flex: 2 }}
+          placeholder="URL 패턴 (예: **/summary*)"
+          value={step.pattern}
+          onChange={(e) => update({ pattern: e.target.value })}
+        />
+      );
+    }
+    return (
+      <>
+        <TargetModeSelect value={step.mode} onChange={(mode) => update({ mode })} />
+        <input
+          className={step.mode === 'selector' ? 'input mono' : 'input'}
+          style={{ flex: 2 }}
+          placeholder={step.mode === 'text' ? '버튼·요소에 보이는 문구 (예: 요약 보기)' : 'CSS 셀렉터 (예: button.view-summary)'}
+          value={step.target}
+          onChange={(e) => update({ target: e.target.value })}
+        />
+        {needs === 'selector+text' && (
+          <input
+            className="input"
+            style={{ flex: 1 }}
+            placeholder="기대 문구"
+            value={step.text}
+            onChange={(e) => update({ text: e.target.value })}
+          />
+        )}
+      </>
+    );
+  };
+
+  return (
+    <div style={{ marginTop: 14, border: '1px solid var(--line)', borderRadius: 8, padding: 16 }}>
+      <div className="spread" style={{ marginBottom: 10 }}>
+        <strong>{template.semanticName} — 검사 정의</strong>
+        <button className="btn btn-ghost btn-sm" onClick={() => {
+          if (!jsonMode) setJsonDraft(JSON.stringify(buildScenarios(), null, 2));
+          setJsonMode(!jsonMode);
+          setError('');
+        }}>
+          {jsonMode ? '폼으로 편집' : 'JSON으로 직접 편집 (고급)'}
+        </button>
+      </div>
+
+      {jsonMode ? (
+        <textarea className="input mono" style={{ minHeight: 220 }} value={jsonDraft} onChange={(e) => setJsonDraft(e.target.value)} />
+      ) : (
+        <>
+          <div style={{ background: 'var(--accent-soft)', border: '1px solid var(--line)', borderRadius: 8, padding: '10px 12px', marginBottom: 14 }}>
+            <div className="section-label" style={{ marginBottom: 6 }}>
+              AI로 초안 만들기
+              <InfoTip text="원하는 검사를 한국어 문장으로 쓰면, 이 유형의 실제 페이지 화면 문구를 참고해 아래 폼을 채워줍니다. 저장 전 반드시 내용을 검토하세요." />
+            </div>
+            <div className="row">
+              <input
+                className="input"
+                style={{ flex: 1 }}
+                placeholder="예: '요약 보기' 버튼이 꼭 있어야 하고, 가격은 유로 형식이어야 하고, 버튼을 누르면 summary 페이지로 이동해야 해"
+                value={aiRequest}
+                onChange={(e) => setAiRequest(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') generateDraft(); }}
+                disabled={aiLoading}
+              />
+              <button className="btn btn-primary btn-sm" onClick={generateDraft} disabled={aiLoading || !aiRequest.trim()}>
+                {aiLoading ? '생성 중…' : 'AI로 초안 만들기'}
+              </button>
+            </div>
+            {aiLoading && (
+              <div className="ai-loading">
+                <span className="spinner" aria-hidden="true" />
+                실제 페이지를 열어 화면 문구를 수집하고 초안을 만들고 있습니다… (최대 1분 정도 걸릴 수 있어요)
+              </div>
+            )}
+            {aiNote && <div className="hint" style={{ marginTop: 6 }}>{aiNote}</div>}
+          </div>
+
+          <div className="section-label">
+            필수 컴포넌트 (L2 · CORE 이상)
+            <InfoTip text="이 유형의 페이지에 반드시 있어야 하는 화면 요소입니다. 화면에 보이는 문구 또는 CSS 셀렉터로 지정하고, 없으면 '필수'는 결함 발견, 아니면 확인 필요로 판정합니다." />
+          </div>
+          {l2.map((row, i) => (
+            <div className="row" key={i} style={rowStyle}>
+              <input className="input" style={{ flex: 1 }} placeholder="검사 이름 (선택)" value={row.checkId}
+                onChange={(e) => setL2(l2.map((r, j) => (j === i ? { ...r, checkId: e.target.value } : r)))} />
+              <TargetModeSelect value={row.mode} onChange={(mode) => setL2(l2.map((r, j) => (j === i ? { ...r, mode } : r)))} />
+              <input className={row.mode === 'selector' ? 'input mono' : 'input'} style={{ flex: 2 }}
+                placeholder={TARGET_PLACEHOLDER[row.mode]} value={row.target}
+                onChange={(e) => setL2(l2.map((r, j) => (j === i ? { ...r, target: e.target.value } : r)))} />
+              <label className="row" style={{ gap: 4, fontSize: 13, flexShrink: 0 }}>
+                <input type="checkbox" checked={row.required}
+                  onChange={(e) => setL2(l2.map((r, j) => (j === i ? { ...r, required: e.target.checked } : r)))} />
+                필수
+              </label>
+              <button className="btn btn-ghost btn-sm" aria-label="행 삭제" onClick={() => setL2(l2.filter((_, j) => j !== i))}>✕</button>
+            </div>
+          ))}
+          <button className="btn btn-ghost btn-sm" style={{ marginBottom: 14 }}
+            onClick={() => setL2([...l2, { checkId: '', mode: 'text' as TargetMode, target: '', required: true }])}>+ 필수 컴포넌트 추가</button>
+
+          <div className="section-label">
+            콘텐츠 규칙 (L3 · EXTENDED 이상)
+            <InfoTip text="화면 요소의 '내용'을 검사합니다 — 가격이 정해진 통화 형식인지, 내용이 비어 있지 않은지. 대상은 화면 문구 또는 셀렉터로 지정합니다." />
+          </div>
+          {l3.map((row, i) => (
+            <div className="row" key={i} style={rowStyle}>
+              <input className="input" style={{ flex: 1 }} placeholder="검사 이름 (선택)" value={row.checkId}
+                onChange={(e) => setL3(l3.map((r, j) => (j === i ? { ...r, checkId: e.target.value } : r)))} />
+              <TargetModeSelect value={row.mode} onChange={(mode) => setL3(l3.map((r, j) => (j === i ? { ...r, mode } : r)))} />
+              <input className={row.mode === 'selector' ? 'input mono' : 'input'} style={{ flex: 2 }}
+                placeholder={row.mode === 'text' ? '대상 영역에 보이는 문구 (예: 총 가격)' : 'CSS 셀렉터 (예: .price-value)'} value={row.target}
+                onChange={(e) => setL3(l3.map((r, j) => (j === i ? { ...r, target: e.target.value } : r)))} />
+              <select className="input" style={{ width: 210 }} value={row.rule}
+                onChange={(e) => setL3(l3.map((r, j) => (j === i ? { ...r, rule: e.target.value } : r)))}>
+                {L3_RULES.map(([v, label]) => (
+                  <option key={v} value={v}>{label}</option>
+                ))}
+              </select>
+              <button className="btn btn-ghost btn-sm" aria-label="행 삭제" onClick={() => setL3(l3.filter((_, j) => j !== i))}>✕</button>
+            </div>
+          ))}
+          <button className="btn btn-ghost btn-sm" style={{ marginBottom: 14 }}
+            onClick={() => setL3([...l3, { checkId: '', mode: 'text' as TargetMode, target: '', rule: 'notEmpty' }])}>+ 콘텐츠 규칙 추가</button>
+
+          <div className="section-label">
+            동선 시나리오 (L4 · FULL에서만)
+            <InfoTip text="사용자 동선을 재현합니다 — 버튼을 누르고, 이동을 기다리고, 도착 화면을 확인하는 스텝의 나열. 스텝이 하나라도 실패하면 어느 스텝에서 막혔는지와 함께 결함으로 기록됩니다." />
+          </div>
+          {l4.map((sc, si) => (
+            <div key={si} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '10px 12px', marginBottom: 8 }}>
+              <div className="row" style={{ marginBottom: 8 }}>
+                <input className="input" style={{ flex: 1 }} placeholder="시나리오 이름 (예: 요약 페이지 이동)" value={sc.scenario}
+                  onChange={(e) => setL4(l4.map((s, j) => (j === si ? { ...s, scenario: e.target.value } : s)))} />
+                <button className="btn btn-ghost btn-sm" onClick={() => setL4(l4.filter((_, j) => j !== si))}>시나리오 삭제</button>
+              </div>
+              {sc.steps.map((step, ti) => {
+                const updateStep = (patch: Partial<L4StepRow>) =>
+                  setL4(l4.map((s, j) => (j === si ? { ...s, steps: s.steps.map((t, k) => (k === ti ? { ...t, ...patch } : t)) } : s)));
+                const moveStep = (dir: -1 | 1) =>
+                  setL4(l4.map((s, j) => {
+                    if (j !== si) return s;
+                    const steps = [...s.steps];
+                    const to = ti + dir;
+                    if (to < 0 || to >= steps.length) return s;
+                    [steps[ti], steps[to]] = [steps[to], steps[ti]];
+                    return { ...s, steps };
+                  }));
+                return (
+                  <div className="row" key={ti} style={rowStyle}>
+                    <span className="mono muted" style={{ width: 18, flexShrink: 0, textAlign: 'right' }}>{ti + 1}</span>
+                    <select className="input" style={{ width: 190, flexShrink: 0 }} value={step.action}
+                      onChange={(e) => updateStep({ action: e.target.value as L4Action })}>
+                      {L4_ACTIONS.map((a) => (
+                        <option key={a.value} value={a.value}>{a.label}</option>
+                      ))}
+                    </select>
+                    {targetInput(step, updateStep)}
+                    <button className="btn btn-ghost btn-sm" aria-label="위로" disabled={ti === 0} onClick={() => moveStep(-1)}>↑</button>
+                    <button className="btn btn-ghost btn-sm" aria-label="아래로" disabled={ti === sc.steps.length - 1} onClick={() => moveStep(1)}>↓</button>
+                    <button className="btn btn-ghost btn-sm" aria-label="스텝 삭제"
+                      onClick={() => setL4(l4.map((s, j) => (j === si ? { ...s, steps: s.steps.filter((_, k) => k !== ti) } : s)))}>✕</button>
+                  </div>
+                );
+              })}
+              <button className="btn btn-ghost btn-sm"
+                onClick={() => setL4(l4.map((s, j) => (j === si ? { ...s, steps: [...s.steps, { action: 'click' as L4Action, mode: 'text' as TargetMode, target: '', pattern: '', text: '' }] } : s)))}>
+                + 스텝 추가
+              </button>
+            </div>
+          ))}
+          <button className="btn btn-ghost btn-sm"
+            onClick={() => setL4([...l4, { scenario: '', steps: [{ action: 'click' as L4Action, mode: 'text' as TargetMode, target: '', pattern: '', text: '' }] }])}>
+            + 동선 시나리오 추가
+          </button>
+        </>
+      )}
+
+      {error && <div className="error-box">{error}</div>}
+      <div className="row" style={{ marginTop: 12 }}>
+        <button className="btn btn-primary btn-sm" onClick={save}>저장</button>
+        <button className="btn btn-ghost btn-sm" onClick={onCancel}>취소</button>
+        <span className="muted" style={{ fontSize: 12 }}>내용이 비어 있는 행은 저장 시 자동으로 제외됩니다.</span>
+      </div>
+    </div>
+  );
+}
 
 /* ================= 스케줄 ================= */
 
@@ -434,7 +783,7 @@ function ScheduleEditor({ profiles }: { profiles: SiteProfile[] }) {
         <div className="field" style={{ marginBottom: 0 }}>
           <label>
             프로필
-            <InfoTip text="예약 실행에 사용할 사이트 설정(Site Profile)입니다." />
+            <InfoTip text="예약 실행에 사용할 사이트 프로필입니다." />
           </label>
           <select className="input" value={form.siteProfileId} onChange={(e) => setForm((f) => ({ ...f, siteProfileId: e.target.value }))}>
             {profiles.map((p) => (
@@ -444,7 +793,7 @@ function ScheduleEditor({ profiles }: { profiles: SiteProfile[] }) {
         </div>
         <div className="field" style={{ marginBottom: 0 }}>
           <label>
-            cron (분 시 일 월 요일)
+            실행 주기 (cron: 분 시 일 월 요일)
             <InfoTip text="실행 주기를 정하는 5칸짜리 표현식입니다. 왼쪽부터 분·시·일·월·요일이고 * 는 '매번'을 뜻합니다. 예: 0 9 * * 1 = 매주 월요일 오전 9시" />
           </label>
           <input className="input mono" style={{ width: 130 }} value={form.cron} onChange={(e) => setForm((f) => ({ ...f, cron: e.target.value }))} />

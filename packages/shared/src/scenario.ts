@@ -37,8 +37,12 @@ export function validateL4Scenario(scenario: L4Scenario): ValidationResult {
           `허용 목록: ${ALLOWED_L4_ACTIONS.join(', ')}`,
       );
     }
-    if (['click', 'hover', 'waitForSelector', 'assertVisible', 'assertText', 'scrollIntoView'].includes(step.action) && !step.selector) {
-      errors.push(`[${scenario.scenario}] step ${i + 1}: "${step.action}" 액션에는 selector가 필요합니다.`);
+    if (
+      ['click', 'hover', 'waitForSelector', 'assertVisible', 'assertText', 'scrollIntoView'].includes(step.action) &&
+      !step.selector &&
+      !step.targetText
+    ) {
+      errors.push(`[${scenario.scenario}] step ${i + 1}: "${step.action}" 액션에는 selector 또는 targetText(화면 텍스트)가 필요합니다.`);
     }
     if (step.action === 'waitForUrl' && !step.pattern) {
       errors.push(`[${scenario.scenario}] step ${i + 1}: waitForUrl 액션에는 pattern이 필요합니다.`);
@@ -55,7 +59,7 @@ export function validateCheckScenarios(scenarios: CheckScenarios): ValidationRes
   const errors: string[] = [];
   for (const c of scenarios.L2 ?? []) {
     if (!c.checkId) errors.push('L2 검사에 checkId가 필요합니다.');
-    if (!c.selector) errors.push(`L2 검사 "${c.checkId}"에 selector가 필요합니다.`);
+    if (!c.selector && !c.targetText) errors.push(`L2 검사 "${c.checkId}"에 selector 또는 targetText(화면 텍스트)가 필요합니다.`);
   }
   for (const c of scenarios.L3 ?? []) {
     if (!c.checkId) errors.push('L3 검사에 checkId가 필요합니다.');

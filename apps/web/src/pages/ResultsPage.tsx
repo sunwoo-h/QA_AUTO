@@ -35,7 +35,7 @@ export default function ResultsPage() {
   return (
     <>
       <h1 className="page-title">검사 결과</h1>
-      <p className="page-desc">실행 이력을 조회하고, 행을 클릭하면 상세 결과(판정·스크린샷·AI 요약)를 볼 수 있습니다.</p>
+      <p className="page-desc">실행 이력을 조회하고, 행을 클릭하면 상세 결과를 볼 수 있습니다.</p>
 
       {error && <div className="error-box">{error}</div>}
 
@@ -82,7 +82,11 @@ export default function ResultsPage() {
                   <td>{profiles.find((p) => p.id === run.siteProfileId)?.name ?? '-'}</td>
                   <td className="mono">
                     {run.scopeLevel}
-                    {run.deepTarget && <span title={`정밀 재검사: ${run.deepTarget.url}`}> 🔬</span>}
+                    {run.deepTarget && (
+                      <span className="badge badge-muted" title={`정밀 재검사: ${run.deepTarget.url}`} style={{ marginLeft: 6 }}>
+                        정밀
+                      </span>
+                    )}
                   </td>
                   <td>
                     <StatusChip status={run.status} />

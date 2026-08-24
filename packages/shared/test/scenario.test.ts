@@ -15,6 +15,29 @@ describe('validateL4Scenario (AC-8, NG1)', () => {
     expect(validateL4Scenario(scenario).ok).toBe(true);
   });
 
+  it('targetText(화면 텍스트)로도 대상을 지정할 수 있다', () => {
+    const scenario: L4Scenario = {
+      scenario: 'text-target-flow',
+      steps: [
+        { action: 'click', targetText: '요약 보기' },
+        { action: 'waitForUrl', pattern: '**/summary*' },
+        { action: 'assertVisible', targetText: '총 가격' },
+      ],
+    };
+    expect(validateL4Scenario(scenario).ok).toBe(true);
+  });
+
+  it('selector와 targetText 둘 다 없으면 거부된다', () => {
+    const result = validateL4Scenario({ scenario: 'no-target', steps: [{ action: 'click' }] });
+    expect(result.ok).toBe(false);
+    expect(result.errors[0]).toContain('targetText');
+  });
+
+  it('L2 검사도 targetText만으로 유효하다', () => {
+    expect(validateCheckScenarios({ L2: [{ checkId: 'c1', targetText: '견적 시작' }] }).ok).toBe(true);
+    expect(validateCheckScenarios({ L2: [{ checkId: 'c1' }] }).ok).toBe(false);
+  });
+
   it('submit 계열 액션은 스키마 검증 단계에서 거부된다', () => {
     const scenario = {
       scenario: 'bad-flow',

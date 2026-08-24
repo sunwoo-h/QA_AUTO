@@ -11,7 +11,7 @@ import {
   type ScopeLevel,
   type SiteProfile,
 } from '@oneweb-qa/shared';
-import { generateAISummaries, runDiscovery, runQa, type SamplingOverride, type WorkerDeps } from '@oneweb-qa/worker';
+import { generateAISummaries, generateScenarioDraft, runDiscovery, runQa, type SamplingOverride, type WorkerDeps } from '@oneweb-qa/worker';
 import type { Repo } from './repo.js';
 import { eventHub } from './events.js';
 import { STORAGE_DIR } from './db.js';
@@ -24,19 +24,56 @@ export interface RouteContext {
 export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): Promise<void> {
   const { repo, deps } = ctx;
 
-  // 단순 토큰 인증 (NFR-7): API_TOKEN이 설정된 경우에만 활성
+  // 단순 토큰 인증 (NFR-7): API_TOKEN이 설정된 경우에만 활성.
+  // <img> 스크린샷·SSE·다운로드 링크는 요청 헤더를 못 붙이므로 쿠키 기반으로 동작한다
+  // (로그인 성공 시 HttpOnly 쿠키 발급). 스크립트 호출용으로 Authorization 헤더도 함께 허용.
   const apiToken = process.env.API_TOKEN;
+  const cookieToken = (cookieHeader: string | undefined): string | null => {
+    if (!cookieHeader) return null;
+    for (const part of cookieHeader.split(';')) {
+      const [k, ...rest] = part.trim().split('=');
+      if (k === 'qa_auth') {
+        try {
+          return decodeURIComponent(rest.join('='));
+        } catch {
+          return null;
+        }
+      }
+    }
+    return null;
+  };
+  const isAuthed = (req: { headers: { cookie?: string; authorization?: string } }): boolean =>
+    !apiToken ||
+    req.headers.authorization === `Bearer ${apiToken}` ||
+    cookieToken(req.headers.cookie) === apiToken;
+
+  app.get('/api/auth/status', async (req) => ({ required: !!apiToken, authed: isAuthed(req) }));
+
+  app.post('/api/auth/login', async (req, reply) => {
+    if (!apiToken) return { ok: true };
+    const { token } = (req.body ?? {}) as { token?: string };
+    if (token !== apiToken) return reply.code(401).send({ error: '접속 암호가 올바르지 않습니다.' });
+    reply.header(
+      'set-cookie',
+      `qa_auth=${encodeURIComponent(apiToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`,
+    );
+    return { ok: true };
+  });
+
   if (apiToken) {
     app.addHook('onRequest', async (req, reply) => {
-      if (req.url.startsWith('/api/') && req.headers.authorization !== `Bearer ${apiToken}`) {
-        reply.code(401).send({ error: 'Unauthorized' });
-      }
+      if (!req.url.startsWith('/api/') || req.url.startsWith('/api/auth/')) return;
+      if (!isAuthed(req)) reply.code(401).send({ error: 'Unauthorized' });
     });
   }
 
   /* ---------- Site Profiles ---------- */
 
   app.get('/api/site-profiles', async () => repo.listProfiles());
+
+  /** 해당 프로필에서 탐색·검사가 실제로 돌고 있는 실행 (승인 대기는 유휴 상태라 제외) */
+  const findInFlightRun = (siteProfileId: string) =>
+    repo.listRuns(siteProfileId).find((r) => ['PENDING', 'DISCOVERING', 'RUNNING'].includes(r.status));
 
   const invalidUrlIn = (urls: string[]): string | null => {
     for (const u of urls) {
@@ -107,6 +144,14 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     const bad = invalidUrlIn(profile.startUrls);
     if (bad) {
       return reply.code(400).send({ error: `프로필의 탐색 URL이 올바르지 않습니다: ${bad} — 설정에서 수정해 주세요.` });
+    }
+    // 동시 실행 보호: 같은 프로필의 탐색·검사가 진행 중이면 새 실행을 막는다
+    // (다중 사용자 환경에서 서버 과부하와 탐색 교차를 방지)
+    const inFlight = findInFlightRun(body.siteProfileId);
+    if (inFlight) {
+      return reply.code(409).send({
+        error: `이 프로필의 다른 검사가 이미 진행 중입니다 (${inFlight.status === 'RUNNING' ? '검사 실행' : '탐색'} 단계). 완료를 기다리거나 결과 탭에서 해당 실행을 취소한 뒤 다시 시작해 주세요.`,
+      });
     }
     const run = repo.createRun({
       siteProfileId: body.siteProfileId,
@@ -189,6 +234,12 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     if (!instance) return reply.code(404).send({ error: '해당 URL의 페이지 인스턴스를 찾을 수 없습니다.' });
     const template = repo.getTemplate(instance.templateId);
     if (!template) return reply.code(404).send({ error: 'Template not found' });
+    const inFlight = findInFlightRun(originRun.siteProfileId);
+    if (inFlight) {
+      return reply.code(409).send({
+        error: '이 프로필의 다른 검사가 이미 진행 중입니다. 완료 후 정밀 재검사를 시작해 주세요.',
+      });
+    }
 
     const run = repo.createRun({
       siteProfileId: originRun.siteProfileId,
@@ -364,6 +415,31 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     }
     const updated = repo.updateTemplate((req.params as { id: string }).id, body);
     return updated ?? reply.code(404).send({ error: 'Template not found' });
+  });
+
+  // AI 검사 시나리오 초안 — 한국어 요청 + 대표 페이지의 실제 화면 텍스트로 폼 초안 생성 (저장은 사용자가 검토 후)
+  app.post('/api/templates/:id/suggest-scenarios', async (req, reply) => {
+    const template = repo.getTemplate((req.params as { id: string }).id);
+    if (!template) return reply.code(404).send({ error: 'Template not found' });
+    const { request } = (req.body ?? {}) as { request?: string };
+    if (!request?.trim()) return reply.code(400).send({ error: '어떤 검사를 원하는지 요청 문장이 필요합니다.' });
+    if (!process.env.ANTHROPIC_API_KEY) {
+      return reply.code(400).send({ error: '.env의 ANTHROPIC_API_KEY가 설정되지 않았습니다. AI 초안 기능을 쓰려면 키를 넣고 서버를 재시작해 주세요.' });
+    }
+    const profile = repo.getProfile(template.siteProfileId);
+    const instance = repo.listInstances(template.id, true)[0] ?? null;
+    try {
+      const result = await generateScenarioDraft({
+        userRequest: request.trim(),
+        pathPattern: template.pathPattern,
+        semanticName: template.semanticName,
+        instanceUrl: instance?.normalizedUrl ?? null,
+        locale: profile?.locale ?? 'en-US',
+      });
+      return result;
+    } catch (err) {
+      return reply.code(422).send({ error: (err as Error).message });
+    }
   });
 
   /* ---------- Schedules ---------- */

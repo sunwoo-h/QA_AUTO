@@ -114,8 +114,22 @@ a:hover { text-decoration: underline; }
 }
 
 /* ---------- 폼 ---------- */
+/* 프로필 상세: 좌(기본 정보·탐색 범위) / 우(Safety Cap·시그니처) 2열.
+   양쪽 모두 섹션 라벨로 시작해 첫 입력 행부터 나란히 정렬된다. */
+.profile-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; align-items: start; }
+.profile-grid .section-label { margin-top: 20px; }
+.profile-grid .section-label:first-child { margin-top: 0; }
+@media (max-width: 960px) { .profile-grid { grid-template-columns: 1fr; } }
+/* Safety Cap 숫자 입력: 2열로 압축해 세로 길이를 줄인다 */
+.cap-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; }
+
 .field { margin-bottom: 14px; }
 .field label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 5px; }
+/* 체크박스형 라벨(.row): display:block이 .row의 flex를 덮어써 gap이 죽는 것 방지.
+   flex gap은 ⓘ 아이콘 앞에도 벌어지므로, gap 대신 체크박스에만 여백을 줘서
+   라벨↔ⓘ 간격은 일반 라벨과 동일(아이콘 자체 margin 5px)하게 유지한다 */
+.field label.row { display: flex; gap: 0; }
+.field label.row input[type='checkbox'] { margin-right: 10px; }
 .field .hint { font-size: 12px; color: var(--ink-soft); margin-top: 4px; }
 .input, textarea.input, select.input {
   width: 100%;
@@ -123,24 +137,59 @@ a:hover { text-decoration: underline; }
   border: 1px solid var(--line);
   border-radius: 6px;
   background: #fff;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+/* 포커스: 브라우저 기본 outline 대신 파란 border만 (키보드 포커스 포함) */
+.input:focus, .input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
 }
 .input.mono { font-family: var(--font-mono); font-size: 13px; }
-textarea.input { resize: vertical; min-height: 72px; }
+textarea.input { resize: none; min-height: 72px; }
 
-/* 결과 상세 모달: 판정 요약 설명 */
+/* 체크박스: 브라우저 기본 모양 대신 서비스 톤(코발트·둥근 모서리)의 커스텀 스타일 */
+input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border: 1.5px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+  display: inline-grid;
+  place-content: center;
+  vertical-align: middle;
+  transition: border-color 0.12s, background 0.12s;
+}
+input[type='checkbox']:hover { border-color: var(--accent); }
+input[type='checkbox']:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+input[type='checkbox']:checked::after {
+  content: '';
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: rotate(-45deg) translateY(-1px);
+}
+
+/* 결과 상세 모달: 판정 요약 설명 — 판정색은 배경 틴트로만 표현 */
 .finding-summary {
   margin: 4px 0 14px;
   padding: 12px 14px;
   border-radius: var(--radius);
   font-size: 14px;
   line-height: 1.7;
-  border-left: 4px solid var(--line);
   background: #f6f7f9;
 }
-.finding-summary.verdict-pass { border-left-color: var(--pass); background: var(--pass-bg); }
-.finding-summary.verdict-fail { border-left-color: var(--fail); background: var(--fail-bg); }
-.finding-summary.verdict-data_issue { border-left-color: var(--data); background: var(--data-bg); }
-.finding-summary.verdict-needs_review { border-left-color: var(--review); background: var(--review-bg); }
+.finding-summary.verdict-pass { background: var(--pass-bg); }
+.finding-summary.verdict-fail { background: var(--fail-bg); }
+.finding-summary.verdict-data_issue { background: var(--data-bg); }
+.finding-summary.verdict-needs_review { background: var(--review-bg); }
 
 /* 승인 화면 아코디언: 템플릿별 탐색된 URL 목록 */
 .url-list {
@@ -197,6 +246,175 @@ textarea.input { resize: vertical; min-height: 72px; }
 .scope-option .levels { font-family: var(--font-mono); font-size: 11px; color: var(--accent); margin: 2px 0; }
 .scope-option .desc { font-size: 12px; color: var(--ink-soft); }
 
+/* ---------- 범위 선택 모션 인포그래픽 ---------- */
+.scope-motion {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #f6f7f9;
+}
+/* 좌: 페이지 커버리지 — 검사되는 페이지가 물결처럼 스캔된다 */
+.sm-pages { display: grid; grid-template-columns: repeat(4, 14px); grid-auto-rows: 14px; gap: 5px; }
+.sm-page { border: 1px solid var(--line); border-radius: 3px; background: #fff; }
+.sm-page.on { animation: sm-page-wave 2.8s ease-in-out infinite; }
+@keyframes sm-page-wave {
+  0%, 100% { background: #fff; border-color: var(--line); }
+  20%, 50% { background: var(--accent-soft); border-color: var(--accent); }
+}
+/* 우: 검사 깊이 파이프라인 — 포함된 단계가 순서대로 켜진다 */
+.sm-flow { flex: 1; min-width: 340px; }
+.sm-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--line);
+  opacity: 0.45;
+}
+.sm-chip .mono { font-size: 11px; }
+.sm-chip.on {
+  border: 1px solid var(--accent);
+  background: #fff;
+  color: var(--ink);
+  opacity: 1;
+  animation: sm-chip-in 0.35s ease both;
+}
+.sm-chip.on .mono { color: var(--accent); font-weight: 700; }
+.sm-arrow { color: var(--line); font-size: 12px; }
+.sm-arrow.on { color: var(--accent); }
+@keyframes sm-chip-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.sm-caption { font-size: 11.5px; color: var(--ink-soft); margin-top: 8px; }
+
+/* 미니 브라우저 스테이지 — 검사 단계별 실제 동작 재현 */
+.sm-stage { display: flex; align-items: center; gap: 8px; }
+.smb {
+  width: 168px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  overflow: hidden;
+  position: relative;
+  flex-shrink: 0;
+}
+.smb-bar {
+  height: 17px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  background: #eef0f3;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: var(--ink-soft);
+}
+/* L0: 접속 핑 — 주소창의 점이 주기적으로 파동 */
+.smb-ping {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+  animation: smb-ping 2.4s ease-out 0.1s infinite;
+}
+@keyframes smb-ping {
+  0% { box-shadow: 0 0 0 0 rgba(31, 79, 216, 0.4); }
+  45%, 100% { box-shadow: 0 0 0 6px rgba(31, 79, 216, 0); }
+}
+/* L0: 응답 코드 도착 */
+.smb-status { margin-left: auto; color: var(--pass); font-weight: 700; opacity: 0; animation: smb-in 0.3s 0.35s both; }
+.smb-body { padding: 8px; display: flex; flex-direction: column; gap: 5px; }
+/* L1: 렌더링 — 스켈레톤 블록이 순서대로 채워진다 */
+.smb-el { background: #e8ebef; border-radius: 3px; opacity: 0; animation: smb-in 0.35s var(--d, 0s) both; }
+@keyframes smb-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.smb-header { height: 8px; }
+.smb-nav { height: 5px; width: 62%; }
+.smb-imgs { display: flex; gap: 5px; }
+.smb-img { width: 36px; height: 24px; position: relative; }
+.smb-line { height: 4px; }
+.smb-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.smb-btn { height: 11px; width: 46px; border-radius: 6px; }
+.smb-footer { height: 6px; }
+/* L2: 구조 검사 — 헤더·메뉴·푸터 골격이 하이라이트된다 */
+.smb-el.st { animation: smb-in 0.35s var(--d, 0s) both, smb-struct 0.6s 1.35s both; }
+@keyframes smb-struct {
+  0% { background: #e8ebef; box-shadow: none; }
+  45% { background: var(--accent-soft); box-shadow: 0 0 0 1.5px var(--accent); }
+  100% { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+}
+/* L3: 콘텐츠 검사 — 이미지가 실제 콘텐츠로 채워지고 가격이 나타난다 */
+.smb-el.ct { animation: smb-in 0.35s var(--d, 0s) both, smb-content 0.5s 2.05s both; }
+@keyframes smb-content {
+  from { background: #e8ebef; }
+  to { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+}
+.smb-img.ct::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  bottom: 5px;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-bottom: 9px solid var(--accent);
+  opacity: 0;
+  animation: smb-in 0.3s 2.35s both;
+}
+.smb-price {
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--ink);
+  opacity: 0;
+  animation: smb-in 0.4s 2.3s both;
+}
+/* L4: 동선 검사 — 커서가 버튼을 클릭하고 다음 페이지로 이동 */
+.smb-btn.tg { animation: smb-in 0.35s var(--d, 0s) both, smb-click 3.8s 2.7s infinite; }
+@keyframes smb-click {
+  0%, 38% { background: #e8ebef; }
+  46%, 58% { background: var(--accent); }
+  70%, 100% { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+}
+.smb-cursor {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 1.5px solid #fff;
+  box-shadow: 0 1px 3px rgba(23, 26, 33, 0.35);
+  pointer-events: none;
+  opacity: 0;
+  animation: smb-cursor 3.8s ease-in-out 2.7s infinite;
+}
+@keyframes smb-cursor {
+  0% { left: 140px; top: 100px; opacity: 0; }
+  10% { opacity: 1; }
+  40% { left: 128px; top: 79px; }
+  46% { left: 128px; top: 79px; transform: scale(0.75); }
+  54% { transform: scale(1); }
+  80% { left: 128px; top: 79px; opacity: 1; }
+  100% { left: 140px; top: 100px; opacity: 0; }
+}
+.smb-go { color: var(--accent); font-weight: 700; opacity: 0; animation: smb-in 0.35s 3.4s both; }
+.smb-next { width: 108px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-page.on, .sm-chip.on, .smb-el, .smb-status, .smb-price, .smb-img.ct::after, .smb-go { animation: none; opacity: 1; }
+  .smb-ping, .smb-cursor, .smb-btn.tg { animation: none; }
+}
+
 /* ---------- 판정 스트립 (시그니처) ---------- */
 .verdict-strip {
   display: flex;
@@ -215,7 +433,7 @@ textarea.input { resize: vertical; min-height: 72px; }
 /* 범례가 버튼과 한 행(spread)에 놓일 때는 행 자체가 여백을 갖도록 자체 여백 제거 */
 .spread > .verdict-legend { margin-top: 0; }
 .verdict-legend .item { display: inline-flex; align-items: center; gap: 5px; }
-.verdict-legend .dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+.verdict-legend .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
 
 /* ---------- 인포 툴팁 ---------- */
 .info-tip {
@@ -234,6 +452,7 @@ textarea.input { resize: vertical; min-height: 72px; }
   font-size: 10px;
   font-weight: 700;
   font-family: var(--font-mono);
+  text-transform: none; /* section-label의 uppercase가 i를 I로 바꾸는 것 방지 */
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -327,27 +546,66 @@ textarea.input { resize: vertical; min-height: 72px; }
   padding: 8px 10px;
   white-space: nowrap;
 }
-.table td { border-bottom: 1px solid var(--line); padding: 9px 10px; vertical-align: top; }
+.table td { border-bottom: 1px solid var(--line); padding: 9px 10px; vertical-align: middle; }
 .table tr:hover td { background: #f7f8fa; }
 .table .mono { font-family: var(--font-mono); font-size: 12px; word-break: break-all; }
 .table tr.clickable { cursor: pointer; }
+
+/* ---------- 로딩 (AI 생성 등 대기 상태) ---------- */
+.spinner {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+/* AI 작업 진행 안내 행: 스피너 + 설명 문구 */
+.ai-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+/* 생성 대기 스켈레톤: 결과가 채워질 자리를 은은한 펄스로 표시 */
+.skeleton-line {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--line);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+.skeleton-line:nth-child(2) { animation-delay: 0.15s; }
+.skeleton-line:nth-child(3) { animation-delay: 0.3s; }
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.75; }
+}
 
 /* ---------- 진행률 ---------- */
 .progress-track { height: 12px; background: var(--line); border-radius: 6px; overflow: hidden; }
 .progress-fill { height: 100%; background: var(--accent); border-radius: 6px; transition: width 0.4s; }
 .progress-caption { font-family: var(--font-mono); font-size: 12px; color: var(--ink-soft); margin-top: 6px; }
 
+/* 진행 로그: 다른 데이터 박스(url-list)와 같은 밝은 톤 — 검은 터미널 느낌 배제 */
 .live-feed {
   font-family: var(--font-mono);
   font-size: 12px;
-  background: var(--ink);
-  color: #a9e5c4;
+  background: #f6f7f9;
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
   border-radius: var(--radius);
-  padding: 14px;
+  padding: 12px 14px;
   max-height: 220px;
   overflow-y: auto;
+  line-height: 1.9;
 }
 .live-feed div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 마지막 줄(최신 진행)만 키컬러 볼드로 강조 */
+.live-feed div:last-child { color: var(--accent); font-weight: 600; }
 
 /* ---------- 탭 ---------- */
 .tabs { display: flex; gap: 2px; border-bottom: 2px solid var(--line); margin-bottom: 18px; }
@@ -363,19 +621,33 @@ textarea.input { resize: vertical; min-height: 72px; }
 .tab:hover { color: var(--ink); }
 .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
 
-/* ---------- 변화분 요약 ---------- */
-.diff-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-.diff-card {
-  border-radius: var(--radius);
-  padding: 14px 16px;
+/* ---------- 변화분 요약 ----------
+   판정 범례와 같은 문법(색 점 + 라벨)을 쓰는 계기판형 스탯 스트립.
+   색 테두리 콜아웃 대신 칸을 헤어라인으로만 구분하고, 분류색은 점으로 표시한다. */
+.diff-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: #fff;
+  overflow: hidden;
 }
-.diff-card .num { font-size: 26px; font-weight: 800; font-family: var(--font-mono); }
-.diff-card .label { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
-.diff-card.newfail { border-left: 4px solid var(--fail); }
-.diff-card.resolved { border-left: 4px solid var(--pass); }
-.diff-card.persistent { border-left: 4px solid var(--data); }
+.diff-card { padding: 14px 18px; }
+.diff-card + .diff-card { border-left: 1px solid var(--line); }
+.diff-card .num { font-size: 24px; font-weight: 800; font-family: var(--font-mono); line-height: 1.2; }
+.diff-card .label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  margin-top: 3px;
+}
+.diff-card .label::before { content: ''; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.diff-card.newfail .label::before { background: var(--fail); }
+.diff-card.resolved .label::before { background: var(--pass); }
+.diff-card.persistent .label::before { background: var(--data); }
 
 /* ---------- 모달 ---------- */
 .modal-backdrop {
