@@ -77,14 +77,12 @@ export async function runQa(
       // (무작위처럼 고르게 분산되지만 실행 간에는 동일 → diff 비교 유지)
       const byHash = (a: PageInstance, b: PageInstance) =>
         stableHash(a.normalizedUrl) - stableHash(b.normalizedUrl);
-      if (run.scopeLevel === 'QUICK') {
-        instances = [...instances].sort(byHash).slice(0, 1); // QUICK: 템플릿당 1개 샘플
-      } else {
-        const override = overrideMap.get(templateId);
-        const strategy = override?.samplingStrategy ?? template.samplingStrategy;
-        const size = override?.sampleSize ?? template.sampleSize;
-        if (strategy === 'SAMPLE_N') instances = [...instances].sort(byHash).slice(0, Math.max(1, size));
-      }
+      // 검사 대상 선정은 범위(QUICK~FULL)와 무관하게 동일 — 범위는 검사 "깊이"만 조절한다.
+      // (QUICK도 승인한 대상 전체를 보되 L0~L1만 간단히 검사)
+      const override = overrideMap.get(templateId);
+      const strategy = override?.samplingStrategy ?? template.samplingStrategy;
+      const size = override?.sampleSize ?? template.sampleSize;
+      if (strategy === 'SAMPLE_N') instances = [...instances].sort(byHash).slice(0, Math.max(1, size));
     }
     for (const instance of instances) {
       const job = repo.createJob(runId, instance.id);

@@ -5,10 +5,10 @@ import { api } from '../api';
 import { navigate } from '../shared';
 
 const SCOPE_OPTIONS: { value: ScopeLevel; levels: string; desc: [string, string] }[] = [
-  { value: 'QUICK', levels: 'L0–L1', desc: ['접속·렌더링까지 검사.', '유형당 1페이지 샘플로 빠르게 훑어봅니다.'] },
-  { value: 'CORE', levels: 'L0–L2', desc: ['화면 구조까지 검사.', '전체 페이지 대상, 일상 점검에 적합합니다.'] },
-  { value: 'EXTENDED', levels: 'L0–L3', desc: ['이미지·가격 등 콘텐츠까지 검사.', '전체 페이지를 꼼꼼히 봅니다.'] },
-  { value: 'FULL', levels: 'L0–L4', desc: ['사용자 동선과 외부 링크까지 검사.', '가장 촘촘한 전체 점검입니다.'] },
+  { value: 'QUICK', levels: 'L0–L1', desc: ['접속·렌더링까지 검사.', '가장 빠르게 훑어보는 기본 점검입니다.'] },
+  { value: 'CORE', levels: 'L0–L2', desc: ['화면 구조까지 검사.', '일상 점검에 적합한 표준 범위입니다.'] },
+  { value: 'EXTENDED', levels: 'L0–L3', desc: ['이미지·가격 등 콘텐츠까지 검사.', '노출 품질을 꼼꼼히 확인합니다.'] },
+  { value: 'FULL', levels: 'L0–L4', desc: ['사용자 동선과 외부 링크까지 검사.', '가장 촘촘한 최대 범위입니다.'] },
 ];
 
 /**
@@ -18,7 +18,6 @@ const SCOPE_OPTIONS: { value: ScopeLevel; levels: string; desc: [string, string]
 function estimateMinutes(
   scope: ScopeLevel,
   totalPages: number,
-  templateCount: number,
   caps: { requestDelayMs: number; concurrency: number },
 ): { min: number; max: number } | null {
   if (totalPages === 0) return null;
@@ -26,18 +25,17 @@ function estimateMinutes(
   const delaySec = caps.requestDelayMs / 1000;
   // 탐색: 페이지당 로드+수집 ~7초 + 지연, 클릭 탐색 등 오버헤드 소량
   const discoverySec = (totalPages * (delaySec + 7)) / conc + 40;
-  // 검사: 레벨이 깊을수록 페이지당 비용 증가 (펼치기·이미지 검사·시나리오)
+  // 검사: 대상 페이지는 범위와 무관하게 동일하고, 레벨이 깊을수록 페이지당 비용만 증가
   const perPageSec: Record<ScopeLevel, number> = { QUICK: 8, CORE: 13, EXTENDED: 22, FULL: 28 };
-  const pages = scope === 'QUICK' ? templateCount : totalPages;
-  let qaSec = (pages * (perPageSec[scope] + delaySec)) / conc;
+  let qaSec = (totalPages * (perPageSec[scope] + delaySec)) / conc;
   if (scope !== 'QUICK') qaSec += 120; // 공통 영역(헤더·메뉴) 검사 1회
   if (scope === 'FULL') qaSec += 180; // 링크 검사
   const total = discoverySec + qaSec;
   return { min: Math.max(1, Math.round((total * 0.7) / 60)), max: Math.max(2, Math.ceil((total * 1.4) / 60)) };
 }
 
-/** 선택한 검사 범위를 표현하는 모션 인포그래픽.
- *  좌: 페이지 커버리지(스캔 물결) · 중: 실제 검사 로직을 재현한 미니 브라우저
+/** 선택한 검사 범위(깊이)를 표현하는 모션 인포그래픽 — 검사 대상은 범위와 무관하게 동일하므로 깊이만 표현한다.
+ *  좌: 실제 검사 로직을 재현한 미니 브라우저
  *  (L0 접속 응답 → L1 렌더링 → L2 구조 골격 하이라이트 → L3 이미지·가격 콘텐츠 채움 → L4 클릭 동선·페이지 이동)
  *  · 우: 깊이 파이프라인 칩 */
 function ScopeMotion({ scope }: { scope: ScopeLevel }) {
@@ -56,33 +54,15 @@ function ScopeMotion({ scope }: { scope: ScopeLevel }) {
     4: '+ 버튼을 눌러 이동하는 사용자 동선과 외부 링크까지 확인합니다',
   };
   const depth = DEPTH[scope];
-  const sampled = scope === 'QUICK';
-  const sampleIdx = new Set([1, 6, 11]);
   const d = (s: string) => ({ '--d': s } as CSSProperties);
   return (
     <div className="scope-motion" key={scope} aria-hidden="true">
-      <div>
-        <div className="sm-pages">
-          {Array.from({ length: 12 }).map((_, i) => {
-            const on = sampled ? sampleIdx.has(i) : true;
-            return (
-              <span
-                key={i}
-                className={`sm-page ${on ? 'on' : ''}`}
-                style={on ? { animationDelay: `${(i % 4) * 0.18 + Math.floor(i / 4) * 0.12}s` } : undefined}
-              />
-            );
-          })}
-        </div>
-        <div className="sm-caption">{sampled ? '페이지 유형당 1곳만 샘플' : '승인한 페이지 전수'}</div>
-      </div>
-
       {/* 미니 브라우저: 검사 단계가 실제로 하는 일을 재현 */}
       <div className="sm-stage">
         <div className="smb">
           <div className="smb-bar">
             <span className="smb-ping" />
-            <span className="smb-addr">kia.com/it/it</span>
+            <span className="smb-addr">example.com</span>
             <span className="smb-status">200</span>
           </div>
           <div className="smb-body">
@@ -95,7 +75,7 @@ function ScopeMotion({ scope }: { scope: ScopeLevel }) {
             <div className="smb-el smb-line" style={{ ...d('0.82s'), width: '88%' }} />
             <div className="smb-row">
               {depth >= 3 ? (
-                <span className="smb-price mono">€ 25.900</span>
+                <span className="smb-price mono">$ 25,900</span>
               ) : (
                 <div className="smb-el smb-line" style={{ ...d('0.88s'), width: '42%' }} />
               )}
@@ -110,7 +90,7 @@ function ScopeMotion({ scope }: { scope: ScopeLevel }) {
             <span className="smb-go">→</span>
             <div className="smb smb-next">
               <div className="smb-bar">
-                <span className="smb-addr">…/summary</span>
+                <span className="smb-addr">…/next-page</span>
                 <span className="smb-status" style={{ animationDelay: '3.6s' }}>200</span>
               </div>
               <div className="smb-body">
@@ -235,7 +215,7 @@ export default function StartPage() {
             {SCOPE_OPTIONS.map((opt) => {
               const est =
                 inventory && selectedProfile
-                  ? estimateMinutes(opt.value, inventory.totalPages, inventory.templateCount, selectedProfile.safetyCaps)
+                  ? estimateMinutes(opt.value, inventory.totalPages, selectedProfile.safetyCaps)
                   : null;
               return (
                 <div

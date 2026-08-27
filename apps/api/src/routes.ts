@@ -118,8 +118,16 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     return updated ?? reply.code(404).send({ error: 'Profile not found' });
   });
 
-  app.delete('/api/site-profiles/:id', async (req) => {
-    repo.deleteProfile((req.params as { id: string }).id);
+  app.delete('/api/site-profiles/:id', async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    // 탐색·검사가 돌고 있는 프로필은 삭제 불가 (워커가 쓰는 데이터가 cascade로 지워지는 것 방지)
+    const inFlight = findInFlightRun(id);
+    if (inFlight) {
+      return reply.code(409).send({
+        error: '이 프로필의 검사가 진행 중이라 삭제할 수 없습니다. 완료를 기다리거나 결과 탭에서 해당 실행을 취소한 뒤 삭제해 주세요.',
+      });
+    }
+    repo.deleteProfile(id);
     return { ok: true };
   });
 

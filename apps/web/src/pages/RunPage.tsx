@@ -251,14 +251,40 @@ export default function RunPage({ runId }: { runId: string }) {
 
 /* ================= 탐색 중 ================= */
 
+/** 탐색 모션 — 시작 페이지에서 링크를 따라가며 새 페이지가 발견되어 늘어나는 장면 */
+function DiscoveryMotion() {
+  return (
+    <div className="dm" aria-hidden="true">
+      <div className="dm-root">
+        <span className="dm-ping" />
+      </div>
+      <div className="dm-link">
+        <span className="dm-dot" />
+      </div>
+      <div className="dm-grid">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <span key={i} className="dm-cell" style={{ animationDelay: `${i * 0.35}s` }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function DiscoveryProgress({ feed }: { feed: FeedEntry[] }) {
+  // 최신 탐색 이벤트에서 발견 페이지 수 추출 (표시용)
+  const lastDiscovery = [...feed].reverse().find((e) => e.type === 'discovery.progress');
+  const crawled = lastDiscovery?.text.match(/\[탐색\] (\d+)페이지/)?.[1];
   return (
     <div className="card">
-      <h3>페이지 탐색 중…</h3>
-      <p className="muted" style={{ marginBottom: 12 }}>
-        시작 URL에서 링크를 따라가며 검사 대상 페이지를 수집하고 있습니다. 사이트 규모에 따라 몇 분 걸릴 수 있어요.
-      </p>
-      <LiveFeed feed={feed} />
+      <div className="progress-hero">
+        <DiscoveryMotion />
+        <h3>페이지 탐색 중…</h3>
+        <p className="muted">시작 URL에서 링크를 따라가며 검사 대상 페이지를 수집하고 있습니다.</p>
+        <div className="progress-caption">
+          {crawled ? `지금까지 ${crawled}페이지 발견` : '탐색을 시작하고 있어요'} · 사이트 규모에 따라 몇 분 걸릴 수 있어요
+        </div>
+      </div>
+      <LogToggle feed={feed} />
     </div>
   );
 }
@@ -267,6 +293,23 @@ function LiveFeed({ feed }: { feed: FeedEntry[] }) {
   return (
     <div className="live-feed">
       {feed.length === 0 ? <div>시작 대기 중…</div> : feed.slice(-40).map((e) => <div key={e.seq}>{e.text}</div>)}
+    </div>
+  );
+}
+
+/** 진행 로그 토글 — 기본은 접힘, 원할 때만 펼쳐 본다 (다른 아코디언과 같은 패턴) */
+function LogToggle({ feed }: { feed: FeedEntry[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ marginTop: 14, textAlign: 'center' }}>
+      <button className="btn btn-ghost btn-sm" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        {open ? '진행 로그 접기 ▾' : '진행 로그 보기 ▸'}
+      </button>
+      {open && (
+        <div style={{ marginTop: 10, textAlign: 'left' }}>
+          <LiveFeed feed={feed} />
+        </div>
+      )}
     </div>
   );
 }
@@ -340,7 +383,6 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
   const pageEstimate = templates
     .filter((t) => checked[t.id])
     .reduce((sum, t) => {
-      if (run.scopeLevel === 'QUICK') return sum + 1;
       const s = sampling[t.id];
       return sum + (s?.strategy === 'SAMPLE_N' ? Math.min(s.size, t.instanceCount) : t.instanceCount);
     }, 0);
@@ -421,41 +463,37 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
                 </button>
               </td>
               <td>
-                {run.scopeLevel === 'QUICK' ? (
-                  <span className="muted">1개 샘플 (QUICK)</span>
-                ) : (
-                  <span className="row">
-                    <select
-                      className="input"
-                      style={{ width: 90 }}
-                      value={sampling[t.id]?.strategy ?? 'ALL'}
+                <span className="row">
+                  <select
+                    className="input"
+                    style={{ width: 90 }}
+                    value={sampling[t.id]?.strategy ?? 'ALL'}
+                    onChange={(e) =>
+                      setSampling((s) => ({
+                        ...s,
+                        [t.id]: { strategy: e.target.value as 'ALL' | 'SAMPLE_N', size: s[t.id]?.size ?? 5 },
+                      }))
+                    }
+                  >
+                    <option value="ALL">전수</option>
+                    <option value="SAMPLE_N">N개</option>
+                  </select>
+                  {sampling[t.id]?.strategy === 'SAMPLE_N' && (
+                    <input
+                      type="number"
+                      min={1}
+                      className="input mono"
+                      style={{ width: 64 }}
+                      value={sampling[t.id]?.size ?? 5}
                       onChange={(e) =>
                         setSampling((s) => ({
                           ...s,
-                          [t.id]: { strategy: e.target.value as 'ALL' | 'SAMPLE_N', size: s[t.id]?.size ?? 5 },
+                          [t.id]: { strategy: 'SAMPLE_N', size: Number(e.target.value) },
                         }))
                       }
-                    >
-                      <option value="ALL">전수</option>
-                      <option value="SAMPLE_N">N개</option>
-                    </select>
-                    {sampling[t.id]?.strategy === 'SAMPLE_N' && (
-                      <input
-                        type="number"
-                        min={1}
-                        className="input mono"
-                        style={{ width: 64 }}
-                        value={sampling[t.id]?.size ?? 5}
-                        onChange={(e) =>
-                          setSampling((s) => ({
-                            ...s,
-                            [t.id]: { strategy: 'SAMPLE_N', size: Number(e.target.value) },
-                          }))
-                        }
-                      />
-                    )}
-                  </span>
-                )}
+                    />
+                  )}
+                </span>
               </td>
               <td>
                 {t.identityParams.length > 0 ? (
@@ -542,17 +580,32 @@ function RunningView({ run, feed }: { run: Run; feed: FeedEntry[] }) {
 
   return (
     <div className="card">
-      <h3>검사 실행 중…</h3>
-      <div className="progress-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <div className="progress-fill" style={{ width: `${pct}%` }} />
+      <div className="progress-hero">
+        <QaMotion />
+        <h3>검사 진행 중…</h3>
+        <p className="muted">페이지마다 L0 접속부터 차례로 검사하고 결과를 기록하고 있습니다.</p>
+        <div className="progress-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="progress-fill" style={{ width: `${pct}%` }} />
+        </div>
+        <div className="progress-caption">
+          {run.stats.jobsDone}/{run.stats.jobsTotal} 페이지 완료 ({pct}%) · 예상 남은 시간: {etaText ?? '계산 중…'}
+        </div>
       </div>
-      <div className="progress-caption">
-        {run.stats.jobsDone}/{run.stats.jobsTotal} 페이지 완료 ({pct}%)
-        {' · '}예상 남은 시간: {etaText ?? '계산 중…'}
-      </div>
-      <div style={{ marginTop: 14 }}>
-        <LiveFeed feed={feed} />
-      </div>
+      <LogToggle feed={feed} />
+    </div>
+  );
+}
+
+/** 검사 모션 — 페이지 카드가 차례로 스캔 빔을 통과하며 체크되는 컨베이어 장면 */
+function QaMotion() {
+  return (
+    <div className="qm" aria-hidden="true">
+      {[0, 1, 2, 3].map((i) => (
+        <span key={i} className="qm-card" style={{ animationDelay: `${i * 1.15}s` }}>
+          <span className="qm-beam" style={{ animationDelay: `${i * 1.15}s` }} />
+          <span className="qm-check" style={{ animationDelay: `${i * 1.15}s` }} />
+        </span>
+      ))}
     </div>
   );
 }
@@ -1492,7 +1545,7 @@ function AISummaryTab({ runId }: { runId: string }) {
   const regenerateButton = (
     <div style={{ marginTop: 12 }}>
       <button className="btn btn-primary" onClick={regenerate}>
-        AI 요약 생성
+        AI 요약 생성하기
       </button>
     </div>
   );

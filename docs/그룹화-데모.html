@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>탐색 그룹화 비용 절감 데모 — OneWeb QA</title>
+<style>
+  :root {
+    --ink: #171a21;
+    --ink-soft: #3d4351;
+    --paper: #eef0f3;
+    --line: #d9dde3;
+    --accent: #1f4fd8;
+    --accent-soft: #e8edfb;
+    --fail: #c92a2a;
+    --fail-bg: #fbe6e6;
+    --pass: #1a7f4e;
+    --pass-bg: #e2f3e9;
+    --radius: 8px;
+    --font-body: 'Pretendard Variable', Pretendard, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
+    --font-mono: 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-body);
+    background: var(--paper);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.55;
+    padding: 36px 24px 60px;
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; }
+  h1 { font-size: 21px; font-weight: 800; letter-spacing: -0.3px; margin-bottom: 4px; }
+  .desc { color: var(--ink-soft); margin-bottom: 26px; }
+
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+  .panel {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: 0 1px 3px rgba(23, 26, 33, 0.08);
+    padding: 20px;
+    height: 656px; /* 좌우 동일 고정 — 애니메이션 중 크기 변화 없음 */
+    display: flex;
+    flex-direction: column;
+  }
+  .panel.good { border: 1px solid var(--accent); }
+  .panel h2 { font-size: 14.5px; margin-bottom: 2px; }
+  .panel .sub { font-size: 12px; color: var(--ink-soft); margin-bottom: 16px; }
+
+  /* 출발지: 페이지 A/B/C 미니 브라우저 */
+  .sources { display: flex; justify-content: center; gap: 14px; margin-bottom: 6px; }
+  .srv {
+    width: 96px;
+    border: 1.5px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    overflow: hidden;
+    transition: border-color 0.3s;
+  }
+  .srv.emitting { border-color: var(--accent); }
+  .srv-bar {
+    height: 15px;
+    background: #eef0f3;
+    border-bottom: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    color: var(--ink-soft);
+    display: flex;
+    align-items: center;
+    padding: 0 6px;
+  }
+  .srv-body { padding: 7px; display: flex; flex-direction: column; gap: 4px; }
+  .srv-body i { display: block; height: 4px; border-radius: 2px; background: #e8ebef; }
+  .srv-body i:nth-child(2) { width: 70%; }
+  .srv-body i:nth-child(3) { width: 45%; }
+
+  .down { text-align: center; color: var(--ink-soft); font-size: 15px; margin: 6px 0; }
+
+  /* 링크 칩 */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: #fff;
+    white-space: nowrap;
+  }
+  .chip.dup { border-color: var(--fail); background: var(--fail-bg); }
+  .chip .tag { font-family: var(--font-body); font-size: 10px; font-weight: 700; color: var(--fail); }
+  .chip.landing { visibility: hidden; }
+  .flyer {
+    position: absolute;
+    z-index: 30;
+    transition: transform 0.62s cubic-bezier(0.22, 0.61, 0.36, 1);
+    will-change: transform;
+  }
+  .flyer.fast { transition-duration: 0.46s; }
+
+  /* 착지·병합 강조: 통통 튀지 않게 은은한 하이라이트만 */
+  @keyframes settle {
+    0% { box-shadow: 0 0 0 3px var(--accent-soft); }
+    100% { box-shadow: 0 0 0 0 rgba(232, 237, 251, 0); }
+  }
+  .settle { animation: settle 0.55s ease-out; }
+  @keyframes merge-glow {
+    0% { box-shadow: 0 0 0 0 rgba(31, 79, 216, 0); }
+    35% { box-shadow: 0 0 0 4px var(--accent-soft); }
+    100% { box-shadow: 0 0 0 0 rgba(232, 237, 251, 0); }
+  }
+  .merging { animation: merge-glow 0.6s ease-out; }
+  .chip.ghost { opacity: 0.25; }
+
+  /* 왼쪽: 검사 대기열 */
+  .queue {
+    flex: 1;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: #f6f7f9;
+    padding: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-content: flex-start;
+  }
+  .box-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-soft); margin: 12px 0 6px; }
+
+  /* 오른쪽: 단계 노드 + 고유 페이지 풀 + 유형 버킷 */
+  .funnel {
+    margin: 0 auto 8px;
+    padding: 5px 14px;
+    border: 1.5px solid var(--accent);
+    background: var(--accent-soft);
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent);
+    width: fit-content;
+  }
+  .pool {
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    background: #fff;
+    padding: 12px;
+    height: 80px; /* 고정 — 칩이 늘어도 박스 크기 불변 */
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-content: flex-start;
+    transition: opacity 0.6s, border-color 0.6s;
+    overflow: hidden;
+  }
+  .pool.drained { opacity: 0.35; border-style: dashed; border-color: var(--line); }
+
+  .phase2 { opacity: 0; transition: opacity 0.6s ease; }
+  .phase2.show { opacity: 1; }
+  .buckets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 2px; }
+  .bucket {
+    border: 1px dashed var(--line);
+    border-radius: var(--radius);
+    background: #f6f7f9;
+    padding: 9px 10px;
+    height: 98px; /* 고정 — 칩이 채워져도 박스 크기 불변 */
+    overflow: hidden;
+    transition: border-color 0.4s, background 0.4s;
+  }
+  .bucket.filled { border: 1px solid var(--accent); background: #fff; }
+  .bucket .bh { font-size: 11px; font-weight: 700; color: var(--ink-soft); margin-bottom: 6px; display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+  .bucket .bh .sem {
+    display: inline-flex;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .bucket .bh .n { font-family: var(--font-mono); color: var(--accent); }
+  .bucket .items { display: flex; flex-wrap: wrap; gap: 4px; }
+
+  .counter { margin-top: auto; padding-top: 14px; font-size: 13px; display: flex; align-items: baseline; gap: 8px; }
+  .counter .num { font-family: var(--font-mono); font-size: 26px; font-weight: 800; }
+  .counter .note { color: var(--ink-soft); font-size: 12px; }
+  .panel.bad .num { color: var(--fail); }
+  .panel.good .num { color: var(--accent); }
+
+  .summary {
+    margin-top: 18px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    opacity: 0;
+    transition: opacity 0.6s;
+  }
+  .summary.show { opacity: 1; }
+  .summary strong { color: var(--accent); }
+  .btn {
+    font-family: inherit;
+    cursor: pointer;
+    padding: 8px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: #fff;
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .btn:hover { background: var(--paper); }
+  @media (max-width: 860px) { .compare { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>탐색 그룹화가 검사 비용을 줄이는 방식</h1>
+  <p class="desc">
+    예를 들어, 페이지 A·B·C를 탐색하면 각자 링크를 쏟아냅니다.
+    <br/>
+    발견된 링크를 그대로 전수조사하면 같은 페이지를 몇 번씩 다시 검사하느라 시간이 낭비되지만,
+    <br/>
+    OneWeb QA는 검사 전에 중복을 병합하고 유형으로 묶기 때문에 같은 커버리지를 더 적은 검사 횟수로 끝내고, 결과도 페이지 나열이 아닌 유형 단위로 한눈에 정리됩니다.
+  </p>
+
+  <div class="compare">
+    <!-- 단순 전수조사 -->
+    <section class="panel bad">
+      <h2>단순 전수조사</h2>
+      <div class="sub">발견된 링크를 전부 검사 대기열에 넣는다 — 같은 페이지가 여러 번 검사됨</div>
+      <div class="sources" data-side="left"></div>
+      <div class="down">↓</div>
+      <div class="box-label">검사 대기열</div>
+      <div class="queue" id="queue"></div>
+      <div class="counter"><span class="num" id="leftNum">0</span> 건 검사 <span class="note" id="leftNote"></span></div>
+    </section>
+
+    <!-- 정규화 → 그룹화 (2단계) -->
+    <section class="panel good">
+      <h2>OneWeb QA — 정규화 후 유형 그룹화</h2>
+      <div class="sub">① 같은 URL을 하나로 병합 → ② 구조가 같은 페이지에 시맨틱 이름을 붙여 그룹화</div>
+      <div class="sources" data-side="right"></div>
+      <div class="down">↓</div>
+      <div class="funnel" id="funnel1">① URL 정규화 — 중복 병합</div>
+      <div class="pool" id="pool"></div>
+      <div class="phase2" id="phase2">
+        <div class="down">↓</div>
+        <div class="funnel">② 유형 그룹화 — 시맨틱 이름 부여</div>
+        <div class="buckets" id="buckets"></div>
+      </div>
+      <div class="counter"><span class="num" id="rightNum">0</span> 건 검사 <span class="note" id="rightNote"></span></div>
+    </section>
+  </div>
+
+  <div class="summary" id="summary">
+    <div id="summaryText"></div>
+    <button class="btn" onclick="replay()">다시 재생 ▸</button>
+  </div>
+</div>
+
+<script>
+  // 시나리오: 페이지 3곳이 발견하는 링크 (중복 + 같은 유형 포함)
+  const PAGES = ['example.com/a', 'example.com/b', 'example.com/c'];
+  const LINKS = [
+    { page: 0, url: '/price' },
+    { page: 0, url: '/event' },
+    { page: 0, url: '/model?id=1' },
+    { page: 0, url: '/support' },
+    { page: 1, url: '/price' },
+    { page: 1, url: '/event' },
+    { page: 1, url: '/model?id=2' },
+    { page: 2, url: '/price' },
+    { page: 2, url: '/support' },
+    { page: 2, url: '/model?id=3' },
+  ];
+  const BUCKETS = [
+    { key: 'price', sem: '가격 페이지', match: (u) => u === '/price' },
+    { key: 'event', sem: '이벤트 페이지', match: (u) => u === '/event' },
+    { key: 'support', sem: '고객지원 페이지', match: (u) => u.startsWith('/support') },
+    { key: 'model', sem: '모델 페이지', match: (u) => u.startsWith('/model') },
+  ];
+  const STEP_MS = 680;
+  const GROUP_STEP_MS = 460;
+
+  const $ = (s) => document.querySelector(s);
+  let timers = [];
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+
+  function srvHtml(addr) {
+    return `<div class="srv"><div class="srv-bar">${addr}</div><div class="srv-body"><i></i><i></i><i></i></div></div>`;
+  }
+
+  /* 도착 슬롯을 미리 만들어 정확한 위치를 확보한 뒤, 그 자리로 곧장 날아가 안착한다 */
+  function flyToSlot(fromRect, slotEl, fast, onLand) {
+    const t = slotEl.getBoundingClientRect();
+    const flyer = slotEl.cloneNode(true);
+    flyer.classList.remove('landing');
+    flyer.classList.add('flyer');
+    if (fast) flyer.classList.add('fast');
+    document.body.appendChild(flyer);
+    flyer.style.left = fromRect.left + window.scrollX + 'px';
+    flyer.style.top = fromRect.top + window.scrollY + 'px';
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        flyer.style.transform = `translate(${t.left - fromRect.left}px, ${t.top - fromRect.top}px)`;
+      });
+    });
+    setTimeout(() => {
+      flyer.remove();
+      slotEl.classList.remove('landing');
+      slotEl.classList.add('settle');
+      if (onLand) onLand();
+    }, fast ? 480 : 640);
+  }
+
+  /* 컨테이너에 실제 칩을 (숨긴 채) 붙여 슬롯을 만들고 날린다 */
+  function emitChip(fromEl, container, html, fast, onLand) {
+    container.insertAdjacentHTML('beforeend', html);
+    const slot = container.lastElementChild;
+    slot.classList.add('landing');
+    flyToSlot(fromEl.getBoundingClientRect(), slot, fast, onLand);
+    return slot;
+  }
+
+  /* 기존 칩 위로 날아가 흡수(병합)된다 */
+  function mergeChip(fromEl, existEl, url, onLand) {
+    const from = fromEl.getBoundingClientRect();
+    const t = existEl.getBoundingClientRect();
+    const flyer = document.createElement('span');
+    flyer.className = 'chip flyer';
+    flyer.textContent = url;
+    document.body.appendChild(flyer);
+    flyer.style.left = from.left + window.scrollX + 'px';
+    flyer.style.top = from.top + window.scrollY + 'px';
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        flyer.style.transform = `translate(${t.left - from.left}px, ${t.top - from.top}px) scale(0.85)`;
+        flyer.style.opacity = '0.35';
+      });
+    });
+    setTimeout(() => {
+      flyer.remove();
+      existEl.classList.remove('merging');
+      void existEl.offsetWidth;
+      existEl.classList.add('merging');
+      if (onLand) onLand();
+    }, 640);
+  }
+
+  function setup() {
+    timers.forEach(clearTimeout);
+    timers = [];
+    document.querySelectorAll('.sources').forEach((s) => { s.innerHTML = PAGES.map(srvHtml).join(''); });
+    $('#queue').innerHTML = '';
+    $('#pool').innerHTML = '';
+    $('#pool').classList.remove('drained');
+    $('#phase2').classList.remove('show');
+    $('#buckets').innerHTML = BUCKETS.map(
+      (b) => `<div class="bucket" data-key="${b.key}"><div class="bh"><span class="sem">${b.sem}</span><span class="n"></span></div><div class="items"></div></div>`,
+    ).join('');
+    $('#leftNum').textContent = '0';
+    $('#rightNum').textContent = '0';
+    $('#leftNote').textContent = '';
+    $('#rightNote').textContent = '';
+    $('#summary').classList.remove('show');
+  }
+
+  function run() {
+    const seenLeft = new Set();
+    const seenRight = new Set();
+    let leftCount = 0, dupCount = 0, rightCount = 0, removed = 0;
+
+    /* ---------- 1단계: 탐색 + 정규화(중복 병합) ---------- */
+    LINKS.forEach((link, i) => {
+      later(() => {
+        const leftSrc = document.querySelectorAll('[data-side="left"] .srv')[link.page];
+        const rightSrc = document.querySelectorAll('[data-side="right"] .srv')[link.page];
+        [leftSrc, rightSrc].forEach((el) => {
+          el.classList.add('emitting');
+          setTimeout(() => el.classList.remove('emitting'), 520);
+        });
+
+        // 왼쪽: 무조건 대기열에 추가 (중복이면 붉게) — 제자리로 직행
+        const isDupL = seenLeft.has(link.url);
+        const html = `<span class="chip${isDupL ? ' dup' : ''}">${link.url}${isDupL ? ' <span class="tag">중복</span>' : ''}</span>`;
+        emitChip(leftSrc, $('#queue'), html, false, () => {
+          leftCount += 1;
+          if (isDupL) dupCount += 1;
+          $('#leftNum').textContent = leftCount;
+          $('#leftNote').textContent = dupCount ? `— 같은 페이지 재검사 ${dupCount}건 포함` : '';
+        });
+        seenLeft.add(link.url);
+
+        // 오른쪽: 정규화 풀로 — 새 URL은 제자리 안착, 중복은 기존 칩에 흡수
+        const isDupR = seenRight.has(link.url);
+        if (isDupR) {
+          const exist = $('#pool').querySelector(`[data-url="${link.url}"]`);
+          mergeChip(rightSrc, exist, link.url, () => {
+            removed += 1;
+            $('#rightNote').textContent = `— 중복 ${removed}건 병합됨`;
+          });
+        } else {
+          emitChip(rightSrc, $('#pool'), `<span class="chip" data-url="${link.url}">${link.url}</span>`, false, () => {
+            rightCount += 1;
+            $('#rightNum').textContent = rightCount;
+          });
+          seenRight.add(link.url);
+        }
+      }, i * STEP_MS);
+    });
+
+    /* ---------- 2단계: 시맨틱 이름을 붙여 유형 그룹화 ---------- */
+    const phase1End = LINKS.length * STEP_MS + 750;
+    later(() => {
+      $('#phase2').classList.add('show');
+    }, phase1End);
+
+    later(() => {
+      const chips = [...$('#pool').querySelectorAll('.chip')];
+      chips.forEach((chip, i) => {
+        later(() => {
+          const bucketDef = BUCKETS.find((b) => b.match(chip.dataset.url));
+          const bucketEl = document.querySelector(`.bucket[data-key="${bucketDef.key}"]`);
+          const items = bucketEl.querySelector('.items');
+          const rect = chip.getBoundingClientRect();
+          chip.classList.add('ghost'); // 풀에는 흔적만 남긴다
+          // 버킷에 도착 슬롯을 만들고 그 자리로 직행
+          items.insertAdjacentHTML('beforeend', `<span class="chip">${chip.dataset.url}</span>`);
+          const slot = items.lastElementChild;
+          slot.classList.add('landing');
+          bucketEl.classList.add('filled');
+          flyToSlot(rect, slot, true, () => {
+            bucketEl.querySelector('.bh .n').textContent = '×' + items.children.length;
+            if (i === chips.length - 1) {
+              $('#pool').classList.add('drained');
+              $('#rightNote').textContent = `— 중복 ${removed}건 병합 · ${BUCKETS.length}개 유형으로 그룹화`;
+            }
+          });
+        }, 650 + i * GROUP_STEP_MS);
+      });
+    }, phase1End);
+
+    /* ---------- 마무리 요약 + 자동 반복 ---------- */
+    const total = LINKS.length;
+    const unique = new Set(LINKS.map((l) => l.url)).size;
+    const phase2End = phase1End + 650 + unique * GROUP_STEP_MS + 750;
+    later(() => {
+      const saved = Math.round(((total - unique) / total) * 100);
+      $('#summaryText').innerHTML =
+        `같은 커버리지를 <strong>${saved}% 적은 검사 비용</strong>으로 — 정규화가 중복 ${total - unique}건을 병합하고, ` +
+        `남은 ${unique}건은 시맨틱 이름이 붙은 ${BUCKETS.length}개 유형으로 묶여 ` +
+        `유형 단위 샘플링·클릭 탐색 제한 같은 전략의 기반이 됩니다.`;
+      $('#summary').classList.add('show');
+    }, phase2End);
+    // 자동 반복 없음 — '다시 재생' 버튼을 눌러야 재실행된다
+  }
+
+  function replay() {
+    setup();
+    later(run, 400);
+  }
+
+  setup();
+  setTimeout(run, 600);
+</script>
+</body>
+</html>

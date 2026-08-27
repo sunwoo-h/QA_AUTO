@@ -50,7 +50,17 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {selected && <ProfileEditor key={selected.id} profile={selected} onSaved={load} />}
+      {selected && (
+        <ProfileEditor
+          key={selected.id}
+          profile={selected}
+          onSaved={load}
+          onDeleted={() => {
+            setSelectedId('');
+            load();
+          }}
+        />
+      )}
       {selected && <TemplateEditor key={`t-${selected.id}`} siteProfileId={selected.id} />}
       {SHOW_SCHEDULES && <ScheduleEditor profiles={profiles} />}
     </>
@@ -63,7 +73,7 @@ const SHOW_SCHEDULES = false;
 
 /* ================= 프로필 편집 ================= */
 
-function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: () => void }) {
+function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; onSaved: () => void; onDeleted: () => void }) {
   const [form, setForm] = useState({
     name: profile.name,
     baseUrl: profile.baseUrl,
@@ -73,13 +83,14 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
     legacyDomains: profile.legacyDomains.join('\n'),
     extraNoiseParams: (profile.paramRules.extraNoiseParams ?? []).join('\n'),
     signatures: profile.dataIssueSignatures,
-    maxDepth: profile.safetyCaps.maxDepth,
-    maxPagesTotal: profile.safetyCaps.maxPagesTotal,
-    maxInstancesPerTemplate: profile.safetyCaps.maxInstancesPerTemplate,
-    requestDelayMs: profile.safetyCaps.requestDelayMs,
-    concurrency: profile.safetyCaps.concurrency,
-    maxClicksPerPage: profile.safetyCaps.maxClicksPerPage,
-    explorePagesPerTemplate: profile.safetyCaps.explorePagesPerTemplate ?? 2,
+    // 숫자 필드는 입력 중 문자열로 유지 (비우면 0이 되살아나거나 "0200"처럼 보이는 문제 방지) — 저장 시 숫자로 변환
+    maxDepth: String(profile.safetyCaps.maxDepth),
+    maxPagesTotal: String(profile.safetyCaps.maxPagesTotal),
+    maxInstancesPerTemplate: String(profile.safetyCaps.maxInstancesPerTemplate),
+    requestDelayMs: String(profile.safetyCaps.requestDelayMs),
+    concurrency: String(profile.safetyCaps.concurrency),
+    maxClicksPerPage: String(profile.safetyCaps.maxClicksPerPage),
+    explorePagesPerTemplate: String(profile.safetyCaps.explorePagesPerTemplate ?? 2),
     ignoreRobots: profile.ignoreRobots,
     skipUnchanged: profile.skipUnchanged,
   });
@@ -88,9 +99,25 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
 
   const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
+  const capKeys = [
+    'maxDepth',
+    'maxPagesTotal',
+    'maxInstancesPerTemplate',
+    'requestDelayMs',
+    'concurrency',
+    'maxClicksPerPage',
+    'explorePagesPerTemplate',
+  ] as const;
+
   async function save() {
     setMessage('');
     setError('');
+    for (const key of capKeys) {
+      if (form[key].trim() === '' || Number.isNaN(Number(form[key]))) {
+        setError('안전장치 값이 비어 있거나 숫자가 아닙니다 — 확인 후 다시 저장해 주세요.');
+        return;
+      }
+    }
     try {
       await api.patch(`/api/site-profiles/${profile.id}`, {
         name: form.name,
@@ -102,13 +129,13 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
         dataIssueSignatures: form.signatures.filter((s) => s.text || s.selector),
         safetyCaps: {
           ...profile.safetyCaps,
-          maxDepth: form.maxDepth,
-          maxPagesTotal: form.maxPagesTotal,
-          maxInstancesPerTemplate: form.maxInstancesPerTemplate,
-          requestDelayMs: form.requestDelayMs,
-          concurrency: form.concurrency,
-          maxClicksPerPage: form.maxClicksPerPage,
-          explorePagesPerTemplate: form.explorePagesPerTemplate,
+          maxDepth: Number(form.maxDepth),
+          maxPagesTotal: Number(form.maxPagesTotal),
+          maxInstancesPerTemplate: Number(form.maxInstancesPerTemplate),
+          requestDelayMs: Number(form.requestDelayMs),
+          concurrency: Number(form.concurrency),
+          maxClicksPerPage: Number(form.maxClicksPerPage),
+          explorePagesPerTemplate: Number(form.explorePagesPerTemplate),
         },
         ignoreRobots: form.ignoreRobots,
         skipUnchanged: form.skipUnchanged,
@@ -142,16 +169,13 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
               <InfoTip text="검사 대상 사이트의 기준 주소입니다. 이 주소와 같은 도메인 안에서만 페이지를 탐색합니다." />
             </label>
             <input className="input mono" value={form.baseUrl} onChange={(e) => set('baseUrl', e.target.value)} />
-            <div className="hint">
-              언어(locale)는 탐색 시 자동 감지됩니다 — 현재 감지값: <span className="mono">{profile.locale}</span>
-            </div>
           </div>
 
           <div className="section-label">탐색 범위</div>
           <div className="field">
             <label>
               탐색 URL (한 줄에 하나)
-              <InfoTip text="페이지 탐색을 시작할 주소 목록입니다. 각 주소에서 최대 탐색 깊이만큼 링크를 따라가며 페이지를 수집합니다. 비워두면 기준 주소 하나에서 시작합니다." />
+              <InfoTip text="페이지 탐색을 시작할 주소 목록입니다. 각 주소에서 링크를 따라가며 페이지를 수집하고, 비워두면 기준 주소에서 시작합니다." />
             </label>
             <textarea
               className="input mono"
@@ -167,7 +191,7 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
             <div className="field">
               <label>
                 포함 경로 패턴
-                <InfoTip text="이 경로 패턴에 맞는 페이지만 탐색·검사합니다. 비워두면 도메인 전체를 허용합니다. * 는 아무 문자나 대신하며, 한 줄에 하나씩 적습니다. 예: /it/it*" />
+                <InfoTip text="이 패턴에 맞는 경로만 탐색·검사합니다. 한 줄에 하나씩 적고 *는 아무 문자나 대신하며, 비워두면 도메인 전체를 허용합니다. 예: /it/it*" />
               </label>
               <textarea className="input mono" value={form.include} onChange={(e) => set('include', e.target.value)} placeholder="/it/it*" />
             </div>
@@ -201,8 +225,8 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
                 ['maxInstancesPerTemplate', '유형당 최대 저장 페이지', '같은 유형의 페이지를 최대 몇 개까지 저장할지 정합니다. 파라미터 조합으로 페이지가 폭증하는 것을 막습니다.'],
                 ['requestDelayMs', '요청 간 지연 (ms)', '페이지 요청 사이에 쉬는 시간(밀리초)입니다. 값을 키우면 대상 사이트 부하가 줄어드는 대신 검사가 느려집니다.'],
                 ['concurrency', '동시 브라우저 수', '동시에 여는 브라우저 컨텍스트 수입니다. 높이면 검사가 빨라지지만 사이트와 내 PC의 부하가 커집니다.'],
-                ['maxClicksPerPage', '페이지당 최대 클릭 수', '링크(a href)가 아닌 버튼·카드 클릭으로만 이동하는 페이지를 찾기 위해, 탐색 중 페이지당 눌러보는 클릭 요소 수의 상한입니다. 0이면 클릭 탐색을 끕니다. 제출·결제류 버튼은 절대 클릭하지 않습니다.'],
-                ['explorePagesPerTemplate', '유형당 클릭 탐색 페이지', '같은 유형의 페이지 중 몇 곳에서 클릭 탐색을 수행할지 정합니다. 같은 유형은 버튼 구성이 동일해 기본 2곳이면 충분하지만, 페이지마다 버튼의 목적지가 다른 유형(예: 차종별 견적 페이지)이 많은 사이트는 값을 키우면 수집 범위가 넓어집니다. 클릭 탐색은 페이지당 1~2분이 걸리므로 값을 키우면 탐색이 그만큼 느려집니다.'],
+                ['maxClicksPerPage', '페이지당 최대 클릭 수', '링크 없이 버튼 클릭으로만 이동하는 페이지를 찾기 위해, 탐색 중 페이지마다 눌러보는 요소 수의 상한입니다. 0이면 클릭 탐색을 끄며, 제출·결제류 버튼은 절대 클릭하지 않습니다.'],
+                ['explorePagesPerTemplate', '유형당 클릭 탐색 페이지', '같은 유형의 페이지 중 클릭 탐색을 수행할 곳의 수입니다. 보통 2곳이면 충분하지만, 페이지마다 버튼 목적지가 다른 유형이 많다면 값을 키워 수집 범위를 넓힐 수 있습니다. 클릭 탐색은 페이지당 1~2분이 걸립니다.'],
               ] as const
             ).map(([key, label, tip]) => (
               <div className="field" key={key}>
@@ -214,7 +238,7 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
                   type="number"
                   className="input mono"
                   value={form[key]}
-                  onChange={(e) => set(key, Number(e.target.value) as never)}
+                  onChange={(e) => set(key, e.target.value as never)}
                 />
               </div>
             ))}
@@ -287,9 +311,29 @@ function ProfileEditor({ profile, onSaved }: { profile: SiteProfile; onSaved: ()
 
       {error && <div className="error-box">{error}</div>}
       {message && <p style={{ color: 'var(--pass)', fontWeight: 600, margin: '8px 0' }}>{message}</p>}
-      <button className="btn btn-primary" style={{ marginTop: 10 }} onClick={save}>
-        프로필 저장
-      </button>
+      <div className="spread" style={{ marginTop: 10 }}>
+        <button className="btn btn-primary" onClick={save}>
+          프로필 저장
+        </button>
+        <button
+          className="btn btn-danger"
+          onClick={async () => {
+            const ok = window.confirm(
+              `'${profile.name}' 프로필을 삭제할까요?\n\n이 프로필의 페이지 유형·검사 기록·결과가 모두 함께 삭제되며 되돌릴 수 없습니다.`,
+            );
+            if (!ok) return;
+            setError('');
+            try {
+              await api.delete(`/api/site-profiles/${profile.id}`);
+              onDeleted();
+            } catch (err) {
+              setError((err as Error).message);
+            }
+          }}
+        >
+          프로필 삭제
+        </button>
+      </div>
     </div>
   );
 }
@@ -334,7 +378,7 @@ function TemplateEditor({ siteProfileId }: { siteProfileId: string }) {
                 <td>{t.semanticName}</td>
                 <td className="mono">{t.pathPattern}</td>
                 <td className="mono">{t.instanceCount}</td>
-                <td className="mono">{counts.length ? counts.join(' ') : <span className="muted">기본 검사만</span>}</td>
+                <td>{counts.length ? counts.join(' ') : <span className="muted">기본 검사만</span>}</td>
                 <td>
                   <button className="btn btn-ghost btn-sm" onClick={() => setEditing(editing === t.id ? null : t.id)}>
                     검사 정의 편집
@@ -632,7 +676,7 @@ function ScenarioBuilder({
 
           <div className="section-label">
             필수 컴포넌트 (L2 · CORE 이상)
-            <InfoTip text="이 유형의 페이지에 반드시 있어야 하는 화면 요소입니다. 화면에 보이는 문구 또는 CSS 셀렉터로 지정하고, 없으면 '필수'는 결함 발견, 아니면 확인 필요로 판정합니다." />
+            <InfoTip text="이 유형의 페이지에 반드시 있어야 하는 화면 요소입니다. 화면 문구 또는 CSS 셀렉터로 지정하며, 요소가 없으면 '필수'는 결함 발견으로, 그 외에는 확인 필요로 판정됩니다." />
           </div>
           {l2.map((row, i) => (
             <div className="row" key={i} style={rowStyle}>
@@ -679,7 +723,7 @@ function ScenarioBuilder({
 
           <div className="section-label">
             동선 시나리오 (L4 · FULL에서만)
-            <InfoTip text="사용자 동선을 재현합니다 — 버튼을 누르고, 이동을 기다리고, 도착 화면을 확인하는 스텝의 나열. 스텝이 하나라도 실패하면 어느 스텝에서 막혔는지와 함께 결함으로 기록됩니다." />
+            <InfoTip text="버튼 클릭, 이동 대기, 도착 확인 같은 스텝을 나열해 사용자 동선을 재현합니다. 스텝이 하나라도 실패하면 어느 스텝에서 막혔는지와 함께 결함으로 기록됩니다." />
           </div>
           {l4.map((sc, si) => (
             <div key={si} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '10px 12px', marginBottom: 8 }}>

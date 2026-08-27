@@ -105,7 +105,7 @@ export const STATUS_LABEL: Record<string, string> = {
   PENDING: '대기',
   DISCOVERING: '페이지 탐색 중',
   AWAITING_APPROVAL: '범위 승인 대기',
-  RUNNING: '검사 실행 중',
+  RUNNING: '검사 진행 중',
   COMPLETED: '완료',
   FAILED: '실패',
   CANCELED: '취소됨',
