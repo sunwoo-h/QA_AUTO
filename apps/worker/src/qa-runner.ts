@@ -9,11 +9,14 @@ import {
   classifyLink,
   SCOPE_LEVELS,
   type CheckLevel,
+  type GuideBinding,
   type PageInstance,
   type PageTemplate,
   type QAJob,
   type RunStats,
 } from '@oneweb-qa/shared';
+import { loadGuideDocs, matchesBinding, type GuideDoc } from './guide-check.js';
+import { QA_USER_AGENT } from './ua.js';
 import type { WorkerDeps } from './deps.js';
 import { executePageQA } from './checks.js';
 import { installSafeguards } from './safeguard.js';
@@ -26,6 +29,12 @@ export interface SamplingOverride {
   samplingStrategy: 'ALL' | 'SAMPLE_N';
   sampleSize?: number;
 }
+
+/** 작업 워치독: 한 페이지 검사가 이 시간을 넘기면 강제 실패 처리하고 다음으로 넘어간다.
+ *  로그인 리다이렉트 등으로 페이지가 무한 대기에 빠지면 실행 전체가 영영 "진행 중"으로
+ *  남는 것을 방지한다 (제네시스 KO application-history 사례).
+ *  FULL 레벨의 정상 작업(오버레이·시나리오 포함)도 여유 있게 끝나는 상한으로 설정. */
+const JOB_WATCHDOG_MS = 5 * 60_000;
 
 export interface RunQaOptions {
   /** 정밀 재검사: 이 인스턴스 1개만 FULL 레벨 + 딥 설정으로 검사 */
@@ -47,6 +56,22 @@ export async function runQa(
 
   const levels = SCOPE_LEVELS[run.scopeLevel];
   const overrideMap = new Map(samplingOverrides.map((o) => [o.templateId, o]));
+
+  // ---- AI 가이드 검사 준비: 바인딩된 가이드 원문을 실행 시작 시 1회 로드 ----
+  // (같은 런의 모든 페이지가 같은 가이드 버전을 기준으로 판정되도록 — 중간 문서 수정 무영향)
+  const guideByBinding = profile.guideBindings?.length
+    ? await loadGuideDocs(profile.guideBindings, deps.storageDir, log)
+    : new Map<GuideBinding, GuideDoc[]>();
+  if (guideByBinding.size > 0) {
+    const total = [...guideByBinding.values()].reduce((a, d) => a + d.length, 0);
+    log(`프로덕트 가이드 검사 활성: 바인딩 ${guideByBinding.size}개 · 가이드 문서 ${total}건 로드 (${[...guideByBinding.values()].flat().map((d) => d.source).join(', ')})`);
+  }
+  /** 이 템플릿에 적용할 가이드 문서들 (없으면 AI_GUIDE 미실행) */
+  const guideDocsFor = (template: PageTemplate): GuideDoc[] => {
+    const out: GuideDoc[] = [];
+    for (const [b, docs] of guideByBinding) if (matchesBinding(template.pathPattern, b)) out.push(...docs);
+    return out;
+  };
 
   // ---- 잡 목록 생성 (범위 매핑 FR-4.1, AC-3) ----
   // 현재 Scope 규칙으로 한 번 더 필터 — 탐색 이후 제외 패턴이 바뀌었거나
@@ -126,6 +151,8 @@ export async function runQa(
 
   let browser: Browser | null = null;
   let jobsDone = 0;
+  // 프로덕트 가이드 검사 토큰 사용량 누적 (H-Chat 실측 — 각 판정 호출의 usage 합산)
+  const guideTokens = { inputTokens: 0, outputTokens: 0, calls: 0 };
   try {
     browser = await chromium.launch({ headless: true });
 
@@ -206,10 +233,14 @@ export async function runQa(
     needsReview: findings.filter((f) => f.verdict === 'NEEDS_REVIEW').length,
     jobsTotal: jobPlans.length,
     jobsDone,
+    ...(guideTokens.calls > 0 ? { guideTokens } : {}),
   };
   repo.updateRun(runId, { status: 'COMPLETED', finishedAt: new Date().toISOString(), stats });
   emit({ type: 'run.status', runId, status: 'COMPLETED', stats });
   log(`Run 완료: PASS ${stats.pass} / FAIL ${stats.fail} / DATA_ISSUE ${stats.dataIssue} / NEEDS_REVIEW ${stats.needsReview}`);
+  if (guideTokens.calls > 0) {
+    log(`프로덕트 가이드 검사 토큰 합계: 입력 ${guideTokens.inputTokens.toLocaleString()} · 출력 ${guideTokens.outputTokens.toLocaleString()} (판정 ${guideTokens.calls}회)`);
+  }
 
   // AI 요약은 자동 생성하지 않는다 — 결과 화면의 'AI 요약 생성' 버튼(POST /api/runs/:id/summarize)으로만 수행.
   // (불필요한 API 비용 방지 + 필요한 실행만 사용자가 선택해 요약)
@@ -225,9 +256,13 @@ export async function runQa(
         return;
       }
       const started = Date.now();
+      // 호출 시점에 env를 읽는다 (ESM import가 dotenv보다 먼저 평가되므로 모듈 상수로 캡처 금지)
+      const planGuideDocs = guideDocsFor(plan.template);
+      // AI 가이드 판정은 H-Chat 왕복(추론 포함)이 수 분 걸릴 수 있어 워치독을 연장한다
+      const watchdogMs = (Number(process.env.QA_JOB_WATCHDOG_MS ?? '') || JOB_WATCHDOG_MS) + (planGuideDocs.length ? 4 * 60_000 : 0);
       // 잡마다 독립 컨텍스트: 격리 + L4 Trace가 컨텍스트 단위이기 때문
       const context = await browser!.newContext({
-        userAgent: 'OneWebQA-Bot/1.0 (internal site QA)',
+        userAgent: QA_USER_AGENT,
         viewport: { width: 1440, height: 900 },
         locale: profile!.locale,
       });
@@ -235,7 +270,7 @@ export async function runQa(
         await installSafeguards(context);
         repo.updateJob(plan.job.id, { status: 'RUNNING', retryCount: attempt });
 
-        const result = await executePageQA({
+        const qaPromise = executePageQA({
           context,
           instance: plan.instance,
           template: plan.template,
@@ -249,7 +284,21 @@ export async function runQa(
           exploreOverlays: deep ? true : expandBudgetOf(plan) === EXPAND_FULL,
           overlaySeenTexts,
           deepMode: deep,
+          guideDocs: planGuideDocs,
         });
+        // 워치독 발동 시 finally의 context.close()로 걸린 페이지가 정리되며 이 프로미스가
+        // 뒤늦게 거부될 수 있다 — unhandledRejection이 되지 않도록 미리 흡수해 둔다.
+        qaPromise.catch(() => {});
+        let watchdogTimer: NodeJS.Timeout | undefined;
+        const result = await Promise.race([
+          qaPromise,
+          new Promise<never>((_, reject) => {
+            watchdogTimer = setTimeout(
+              () => reject(new Error(`WATCHDOG: 작업 시간 초과 (${Math.round(watchdogMs / 1000)}초)`)),
+              watchdogMs,
+            );
+          }),
+        ]).finally(() => clearTimeout(watchdogTimer));
 
         for (const f of result.findings) {
           repo.createFinding({
@@ -266,6 +315,12 @@ export async function runQa(
         if (result.fingerprint && !result.skippedUnchanged) {
           repo.updateInstanceFingerprint(plan.instance.id, result.fingerprint);
         }
+        if (result.guideUsage) {
+          guideTokens.inputTokens += result.guideUsage.inputTokens;
+          guideTokens.outputTokens += result.guideUsage.outputTokens;
+          guideTokens.calls++;
+          log(`프로덕트 가이드 판정 토큰 (${plan.instance.normalizedUrl.slice(0, 60)}): 입력 ${result.guideUsage.inputTokens.toLocaleString()} · 출력 ${result.guideUsage.outputTokens.toLocaleString()}`);
+        }
         repo.updateJob(plan.job.id, {
           status: result.skippedUnchanged ? 'SKIPPED_UNCHANGED' : 'DONE',
           levelsExecuted: result.levelsExecuted,
@@ -275,14 +330,20 @@ export async function runQa(
         return;
       } catch (err) {
         const message = (err as Error).message.slice(0, 500);
+        // 워치독 초과는 재시도하지 않는다 — 로그인 리다이렉트 등 같은 원인으로 또 걸릴
+        // 가능성이 높아, 재시도만큼(최대 5분×3회) 실행이 늘어지는 것을 막는다.
+        const isWatchdog = message.startsWith('WATCHDOG');
         log(`잡 실패 (시도 ${attempt + 1}/${maxRetries + 1}) ${plan.instance.normalizedUrl}: ${message}`);
-        if (attempt === maxRetries) {
+        if (isWatchdog || attempt === maxRetries) {
           repo.updateJob(plan.job.id, {
             status: 'ERROR',
             durationMs: Date.now() - started,
             retryCount: attempt,
-            error: message,
+            error: isWatchdog
+              ? '작업 시간 초과(워치독) — 페이지가 응답하지 않아 이 페이지만 건너뛰었습니다'
+              : message,
           });
+          if (isWatchdog) return;
         }
       } finally {
         await context.close().catch(() => {});

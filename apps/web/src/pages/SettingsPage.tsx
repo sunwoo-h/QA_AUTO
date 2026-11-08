@@ -93,6 +93,16 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
     explorePagesPerTemplate: String(profile.safetyCaps.explorePagesPerTemplate ?? 2),
     ignoreRobots: profile.ignoreRobots,
     skipUnchanged: profile.skipUnchanged,
+    // AI 가이드 바인딩 — 편집용 평탄화 (appliesTo는 줄 단위, 소스는 종류+값 쌍)
+    guideBindings: (profile.guideBindings ?? []).map((b) => ({
+      label: b.label,
+      appliesTo: b.appliesTo.join('\n'),
+      sources: b.sources.map((s) =>
+        s.confluencePageId
+          ? { kind: 'confluence' as const, value: s.confluencePageId, includeChildren: !!s.includeChildren }
+          : { kind: 'file' as const, value: s.file ?? '', includeChildren: false },
+      ),
+    })),
   });
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -118,6 +128,37 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
         return;
       }
     }
+    // 바인딩 폼 → 저장 형태 변환. Confluence 입력은 URL이어도 페이지 ID를 자동 추출한다.
+    const pageIdOf = (v: string): string | null => {
+      const t = v.trim();
+      if (/^\d+$/.test(t)) return t;
+      const m = t.match(/\/pages\/(\d+)/);
+      return m ? m[1] : null;
+    };
+    const guideBindings = [];
+    for (const b of form.guideBindings) {
+      const appliesTo = lines(b.appliesTo);
+      const sources = [];
+      for (const s of b.sources) {
+        if (!s.value.trim()) continue;
+        if (s.kind === 'confluence') {
+          const id = pageIdOf(s.value);
+          if (!id) {
+            setError(`가이드 '${b.label || '(이름 없음)'}'의 Confluence 입력을 인식할 수 없습니다 — 페이지 URL 또는 숫자 ID를 넣어주세요: "${s.value.slice(0, 50)}"`);
+            return;
+          }
+          sources.push({ confluencePageId: id, ...(s.includeChildren ? { includeChildren: true } : {}) });
+        } else {
+          sources.push({ file: s.value.trim() });
+        }
+      }
+      if (!b.label.trim() && appliesTo.length === 0 && sources.length === 0) continue; // 빈 카드 무시
+      if (appliesTo.length === 0 || sources.length === 0) {
+        setError(`가이드 '${b.label || '(이름 없음)'}'에 적용 경로 패턴과 가이드 문서가 각각 1개 이상 필요합니다.`);
+        return;
+      }
+      guideBindings.push({ label: b.label.trim() || '가이드', appliesTo, sources });
+    }
     try {
       await api.patch(`/api/site-profiles/${profile.id}`, {
         name: form.name,
@@ -139,6 +180,7 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
         },
         ignoreRobots: form.ignoreRobots,
         skipUnchanged: form.skipUnchanged,
+        guideBindings,
       });
       setMessage('저장되었습니다.');
       onSaved();
@@ -210,6 +252,111 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
             </label>
             <textarea className="input mono" style={{ minHeight: 117 }} value={form.legacyDomains} onChange={(e) => set('legacyDomains', e.target.value)} placeholder="legacy.kia.com" />
           </div>
+          <div className="section-label">
+            프로덕트 가이드 검사
+            <InfoTip text="Confluence 프로덕트 가이드를 기준으로 AI가 화면을 판정하는 검사입니다. 아래에 연결한 페이지 유형에서만 실행되고, 비워두면 프로덕트 가이드 검사를 하지 않습니다. 가이드 문서를 수정하면 다음 검사 실행부터 자동 반영됩니다." />
+          </div>
+          {form.guideBindings.map((b, i) => {
+            const setB = (patch: Partial<typeof b>) =>
+              set('guideBindings', form.guideBindings.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+            return (
+              <div key={i} className="card" style={{ padding: 10, marginBottom: 8 }}>
+                <div className="row" style={{ marginBottom: 6 }}>
+                  <input
+                    className="input"
+                    style={{ flex: 1 }}
+                    placeholder="가이드 이름 (예: Home 영역 가이드)"
+                    value={b.label}
+                    onChange={(e) => setB({ label: e.target.value })}
+                  />
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => set('guideBindings', form.guideBindings.filter((_, j) => j !== i))}
+                    aria-label="가이드 바인딩 삭제"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div className="field">
+                  <label>
+                    적용할 페이지 유형 (경로 패턴)
+                    <InfoTip text="이 패턴에 맞는 유형의 페이지에서만 프로덕트 가이드 검사를 합니다. 승인 화면에 보이는 유형의 경로 패턴을 한 줄에 하나씩 적으세요. *는 경로 한 칸을 대신합니다. 예: /it/it (홈)" />
+                  </label>
+                  <textarea
+                    className="input mono"
+                    style={{ minHeight: 48 }}
+                    value={b.appliesTo}
+                    onChange={(e) => setB({ appliesTo: e.target.value })}
+                    placeholder={'/it/it'}
+                  />
+                </div>
+                <label style={{ fontSize: 12, color: 'var(--text-dim, #6b7280)' }}>가이드 문서</label>
+                {b.sources.map((s, k) => (
+                  <div className="row" key={k} style={{ marginTop: 4 }}>
+                    <select
+                      className="input"
+                      style={{ width: 150 }}
+                      value={s.kind}
+                      onChange={(e) =>
+                        setB({ sources: b.sources.map((x, m) => (m === k ? { ...x, kind: e.target.value as 'confluence' | 'file' } : x)) })
+                      }
+                      aria-label="가이드 소스 종류"
+                    >
+                      <option value="confluence">Confluence</option>
+                      <option value="file">로컬 파일</option>
+                    </select>
+                    <input
+                      className="input mono"
+                      style={{ flex: 1 }}
+                      placeholder={s.kind === 'confluence' ? '페이지 URL 또는 ID 붙여넣기' : 'storage/guides/ 안의 파일명 (예: guide-home.md)'}
+                      value={s.value}
+                      onChange={(e) =>
+                        setB({ sources: b.sources.map((x, m) => (m === k ? { ...x, value: e.target.value } : x)) })
+                      }
+                    />
+                    {s.kind === 'confluence' && (
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, whiteSpace: 'nowrap' }}>
+                        <input
+                          type="checkbox"
+                          checked={!!s.includeChildren}
+                          onChange={(e) =>
+                            setB({ sources: b.sources.map((x, m) => (m === k ? { ...x, includeChildren: e.target.checked } : x)) })
+                          }
+                        />
+                        하위 포함
+                        <InfoTip text="체크하면 이 페이지의 바로 아래 하위 페이지들도 가이드로 함께 불러옵니다 (1단계). 가이드에 하위 문서가 추가되면 다음 검사부터 자동 반영됩니다." />
+                      </label>
+                    )}
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setB({ sources: b.sources.filter((_, m) => m !== k) })}
+                      aria-label="가이드 문서 삭제"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+                <button
+                  className="btn btn-ghost btn-sm"
+                  style={{ marginTop: 4 }}
+                  onClick={() => setB({ sources: [...b.sources, { kind: 'confluence' as const, value: '', includeChildren: false }] })}
+                >
+                  + 가이드 문서 추가
+                </button>
+              </div>
+            );
+          })}
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={() =>
+              set('guideBindings', [
+                ...form.guideBindings,
+                { label: '', appliesTo: '', sources: [{ kind: 'confluence' as const, value: '', includeChildren: false }] },
+              ])
+            }
+          >
+            + 프로덕트 가이드 연결 추가
+          </button>
         </div>
 
         <div>

@@ -44,6 +44,7 @@ function migrate(db: Database.Database) {
     safety_caps TEXT NOT NULL DEFAULT '{}',
     ignore_robots INTEGER NOT NULL DEFAULT 0,
     skip_unchanged INTEGER NOT NULL DEFAULT 0,
+    guide_bindings TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -152,6 +153,10 @@ function migrate(db: Database.Database) {
   const profileCols = db.prepare(`PRAGMA table_info(site_profiles)`).all() as { name: string }[];
   if (!profileCols.some((c) => c.name === 'start_urls')) {
     db.exec(`ALTER TABLE site_profiles ADD COLUMN start_urls TEXT NOT NULL DEFAULT '[]'`);
+  }
+  // 기존 DB 마이그레이션: site_profiles.guide_bindings (프로덕트 가이드 AI 검사 바인딩)
+  if (!profileCols.some((c) => c.name === 'guide_bindings')) {
+    db.exec(`ALTER TABLE site_profiles ADD COLUMN guide_bindings TEXT NOT NULL DEFAULT '[]'`);
   }
   // 기존 DB 마이그레이션: runs.deep_target (정밀 재검사 대상)
   const runCols = db.prepare(`PRAGMA table_info(runs)`).all() as { name: string }[];

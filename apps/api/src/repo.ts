@@ -56,6 +56,7 @@ export function createRepo(db: Database.Database) {
       safetyCaps: { ...DEFAULT_SAFETY_CAPS, ...P(r.safety_caps, {}) },
       ignoreRobots: !!r.ignore_robots,
       skipUnchanged: !!r.skip_unchanged,
+      guideBindings: P(r.guide_bindings, []),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     };
@@ -66,8 +67,8 @@ export function createRepo(db: Database.Database) {
     const t = now();
     db.prepare(
       `INSERT INTO site_profiles (id, name, base_url, start_urls, locale, scope_rules, param_rules, selector_overrides,
-        data_issue_signatures, legacy_domains, safety_caps, ignore_robots, skip_unchanged, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        data_issue_signatures, legacy_domains, safety_caps, ignore_robots, skip_unchanged, guide_bindings, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       input.name,
@@ -82,6 +83,7 @@ export function createRepo(db: Database.Database) {
       J(input.safetyCaps ?? {}),
       input.ignoreRobots ? 1 : 0,
       input.skipUnchanged ? 1 : 0,
+      J(input.guideBindings ?? []),
       t,
       t,
     );
@@ -104,7 +106,7 @@ export function createRepo(db: Database.Database) {
     db.prepare(
       `UPDATE site_profiles SET name=?, base_url=?, start_urls=?, locale=?, scope_rules=?, param_rules=?,
         selector_overrides=?, data_issue_signatures=?, legacy_domains=?, safety_caps=?,
-        ignore_robots=?, skip_unchanged=?, updated_at=? WHERE id=?`,
+        ignore_robots=?, skip_unchanged=?, guide_bindings=?, updated_at=? WHERE id=?`,
     ).run(
       merged.name,
       merged.baseUrl,
@@ -118,6 +120,7 @@ export function createRepo(db: Database.Database) {
       J(merged.safetyCaps),
       merged.ignoreRobots ? 1 : 0,
       merged.skipUnchanged ? 1 : 0,
+      J(merged.guideBindings),
       now(),
       id,
     );

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  abstractPathPatterns,
   classifyLink,
   inferIdentityParams,
   isNoiseParam,
   matchGlob,
+  isLikelyBotBlocked,
+  mergeGroupPattern,
   normalizeUrl,
   paramsOf,
   pathPatternOf,
@@ -152,5 +155,154 @@ describe('suggestSemanticName (G4)', () => {
 
   it('루트는 홈으로 표시한다', () => {
     expect(suggestSemanticName('/')).toBe('홈');
+  });
+
+  it('마지막 세그먼트가 * 인 추상화 패턴은 부모 기준으로 명명한다', () => {
+    expect(suggestSemanticName('/de/pbv/vehicles/*')).toBe('Vehicles 상세 페이지');
+  });
+
+  it('병합 그룹 패턴은 첫 항목 기준으로 명명한다', () => {
+    expect(suggestSemanticName('/de/{impressum,rechtliche-hinweise}')).toBe('Impressum 외 병합 그룹');
+  });
+});
+
+describe('mergeGroupPattern (경로 병합 그룹 표시 패턴)', () => {
+  it('공통 접두 세그먼트를 묶고 나머지를 {a,b}로 나열한다', () => {
+    expect(mergeGroupPattern(['/de/impressum', '/de/rechtliche-hinweise'])).toBe(
+      '/de/{impressum,rechtliche-hinweise}',
+    );
+    expect(mergeGroupPattern(['/de/service/faq', '/de/service/kontakt'])).toBe(
+      '/de/service/{faq,kontakt}',
+    );
+  });
+
+  it('정렬 후 생성하므로 입력 순서와 무관하게 같은 결과가 나온다', () => {
+    expect(mergeGroupPattern(['/b', '/a'])).toBe(mergeGroupPattern(['/a', '/b']));
+  });
+
+  it('공통 접두가 없으면 루트에서 나열한다', () => {
+    expect(mergeGroupPattern(['/kontakt', '/impressum'])).toBe('/{impressum,kontakt}');
+  });
+});
+
+describe('isLikelyBotBlocked (외부 링크 봇 차단 판별)', () => {
+  const base = 'https://www.genesis.com/kr/en';
+
+  it('외부 도메인 + 400/403/429/999는 봇 차단 가능성으로 판별한다', () => {
+    expect(isLikelyBotBlocked('https://www.facebook.com/GenesisWorldwide/', base, 400)).toBe(true);
+    expect(isLikelyBotBlocked('https://www.linkedin.com/company/genesis', base, 999)).toBe(true);
+    expect(isLikelyBotBlocked('https://www.instagram.com/genesis', base, 429)).toBe(true);
+  });
+
+  it('외부 도메인이라도 404/410/5xx는 실제 결함으로 남긴다', () => {
+    expect(isLikelyBotBlocked('https://www.facebook.com/x', base, 404)).toBe(false);
+    expect(isLikelyBotBlocked('https://www.facebook.com/x', base, 500)).toBe(false);
+  });
+
+  it('우리 사이트 내부 링크는 상태 코드와 무관하게 봇 차단으로 보지 않는다', () => {
+    expect(isLikelyBotBlocked('https://www.genesis.com/kr/ko/models', base, 400)).toBe(false);
+    expect(isLikelyBotBlocked('https://www.genesis.com/other', base, 403)).toBe(false);
+  });
+
+  it('상태 코드가 없으면(연결 실패) 판별하지 않는다', () => {
+    expect(isLikelyBotBlocked('https://www.facebook.com/x', base, null)).toBe(false);
+  });
+});
+
+describe('abstractPathPatterns (FR-1.4, 경로 기반 라우팅 유형화)', () => {
+  it('중간 세그먼트 값만 다른 형제 경로를 * 패턴으로 병합한다 (모델×탭 격자)', () => {
+    const paths = [
+      '/de/modelle/picanto/entdecken',
+      '/de/modelle/stonic/entdecken',
+      '/de/modelle/xceed/entdecken',
+      '/de/modelle/k4/entdecken',
+      '/de/modelle/seltos/entdecken',
+      '/de/modelle/picanto/technische-daten',
+      '/de/modelle/stonic/technische-daten',
+      '/de/modelle/k4/technische-daten',
+      '/de/modelle/picanto/galerie',
+      '/de/modelle/stonic/galerie',
+      '/de/modelle/niro-sg2/galerie',
+    ];
+    const map = abstractPathPatterns(paths, '/de');
+    expect(map.get('/de/modelle/picanto/entdecken')).toBe('/de/modelle/*/entdecken');
+    expect(map.get('/de/modelle/seltos/entdecken')).toBe('/de/modelle/*/entdecken');
+    expect(map.get('/de/modelle/stonic/technische-daten')).toBe('/de/modelle/*/technische-daten');
+    expect(map.get('/de/modelle/niro-sg2/galerie')).toBe('/de/modelle/*/galerie');
+  });
+
+  it('격자에서는 값이 많은 축(모델)을 추상화하고 적은 축(탭)은 유지한다', () => {
+    const paths = [
+      '/shop/m1/spec', '/shop/m2/spec', '/shop/m3/spec',
+      '/shop/m4/spec', '/shop/m5/spec', '/shop/m6/spec',
+      '/shop/m1/gallery', '/shop/m2/gallery', '/shop/m3/gallery',
+    ];
+    const map = abstractPathPatterns(paths, '');
+    // 탭 자리(spec/gallery, 2종)가 아니라 모델 자리(6종)가 추상화되어야 한다
+    expect(map.get('/shop/m1/spec')).toBe('/shop/*/spec');
+    expect(map.get('/shop/m2/gallery')).toBe('/shop/*/gallery');
+  });
+
+  it('마지막 세그먼트는 6개 이상일 때만 병합한다 (하위 페이지 종류 오병합 방지)', () => {
+    const few = [
+      '/de/servicetermin/anfrage',
+      '/de/servicetermin/contact-information',
+      '/de/servicetermin/thank-you',
+    ];
+    expect(abstractPathPatterns(few, '/de').size).toBe(0);
+
+    const many = [
+      '/de/pbv/vehicles/pv5', '/de/pbv/vehicles/pv5-wav', '/de/pbv/vehicles/pv7',
+      '/de/pbv/vehicles/pv1', '/de/pbv/vehicles/pv5-cargo', '/de/pbv/vehicles/pv9',
+    ];
+    const map = abstractPathPatterns(many, '/de');
+    expect(map.get('/de/pbv/vehicles/pv5')).toBe('/de/pbv/vehicles/*');
+  });
+
+  it('base path 바로 다음 세그먼트(최상위 섹션)는 병합하지 않는다', () => {
+    const paths = [
+      '/de/modelle', '/de/pbv', '/de/servicetermin',
+      '/de/angebote', '/de/probefahrt', '/de/haendlersuche',
+    ];
+    expect(abstractPathPatterns(paths, '/de').size).toBe(0);
+  });
+
+  it('중간 세그먼트도 형제가 2개뿐이면 병합하지 않는다', () => {
+    const paths = ['/x/a/detail', '/x/b/detail'];
+    expect(abstractPathPatterns(paths, '').size).toBe(0);
+  });
+
+  it('쿼리 기반 라우팅 사이트(경로 변화 없음)에는 영향이 없다', () => {
+    const paths = [
+      '/it/it',
+      '/it/it/commerce/online-sales/configurator/build-yours',
+      '/it/it/configurator/model-list',
+    ];
+    expect(abstractPathPatterns(paths, '/it/it').size).toBe(0);
+  });
+
+  it('base가 /it/it라도 실제 경로가 /it 아래면 겹치는 접두만 base로 본다 (기아 이탈리아 사례)', () => {
+    const paths = [
+      '/it/modelli/picanto/informazioni',
+      '/it/modelli/ev6/informazioni',
+      '/it/modelli/sportage/informazioni',
+      '/it/modelli/stonic/informazioni',
+    ];
+    const map = abstractPathPatterns(paths, '/it/it');
+    expect(map.get('/it/modelli/picanto/informazioni')).toBe('/it/modelli/*/informazioni');
+  });
+
+  it('base 불일치 상태에서도 최상위 섹션 보호는 유지된다', () => {
+    const paths = ['/it/modelli', '/it/service', '/it/usato', '/it/kia-business'];
+    expect(abstractPathPatterns(paths, '/it/it').size).toBe(0);
+  });
+
+  it('base의 .html 접미사는 비교 전에 제거한다 (현대 독일 사례)', () => {
+    const paths = [
+      '/de/de/service/a/x', '/de/de/service/b/x', '/de/de/service/c/x',
+    ];
+    // base /de/de.html → 실제 겹침 2세그먼트 → service(최상위 섹션) 보호, 그 아래 자리는 병합 가능
+    const map = abstractPathPatterns(paths, '/de/de.html');
+    expect(map.get('/de/de/service/a/x')).toBe('/de/de/service/*/x');
   });
 });

@@ -915,3 +915,22 @@ input[type='checkbox']:checked::after {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---- 구조 지문 병합 제안 (승인 화면) ---- */
+.merge-proposals {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #f7f8fa;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.merge-proposals .btn { flex-shrink: 0; }
+.merge-proposal-row {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 6px 0;
+  cursor: pointer;
+}
+.merge-proposal-row .mono { font-size: 12px; color: var(--ink); word-break: break-all; }
+.merge-proposal-row input[type='checkbox'] { margin-right: 10px; }

@@ -22,6 +22,7 @@ import {
 import { computeFingerprint } from './fingerprint.js';
 import { autoScroll, dismissConsentBanners, expandListContent, PLACEHOLDER_SRC } from './explore.js';
 import { exploreOverlays } from './overlay-check.js';
+import { collectGuideEvidence, judgeGuideCompliance, type GuideDoc } from './guide-check.js';
 
 export interface PendingFinding {
   level: CheckLevel;
@@ -37,6 +38,8 @@ export interface PageQAResult {
   levelsExecuted: CheckLevel[];
   skippedUnchanged: boolean;
   fingerprint: string | null;
+  /** 프로덕트 가이드 검사의 H-Chat 실측 토큰 (이 페이지 1회분) — qa-runner가 런 단위로 합산 */
+  guideUsage?: { inputTokens: number; outputTokens: number };
 }
 
 export interface PageQAOptions {
@@ -57,6 +60,9 @@ export interface PageQAOptions {
   overlaySeenTexts?: Set<string>;
   /** 정밀 재검사 모드: 응답시간 3회 측정, PASS여도 스크린샷·Trace 상시 저장 */
   deepMode?: boolean;
+  /** AI 가이드 검사용 가이드 원문 — qa-runner가 이 유형에 바인딩된 가이드를 매칭해 전달.
+   *  비어 있으면 AI_GUIDE 레벨은 실행되지 않는다. */
+  guideDocs?: GuideDoc[];
 }
 
 /** 통화 형식 검증 정규식 (locale 기반, FR-4.2 rule: "currency:EUR" 등) */
@@ -144,6 +150,7 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
   });
 
   let fingerprint: string | null = null;
+  let guideUsage: { inputTokens: number; outputTokens: number } | undefined;
   let skippedUnchanged = false;
 
   try {
@@ -381,6 +388,56 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
       await runL4(page, template.checkScenarios, findings);
     }
 
+    /* ---------- AI_GUIDE: 프로덕트 가이드 적합성 (AI 트랙) ----------
+       이 페이지 유형에 가이드가 바인딩된 경우에만 실행된다 (opts.guideDocs는 qa-runner가
+       바인딩 매칭 후 전달). 규칙 검사와 독립 — H-Chat이 가이드+화면 증거로 조항별 판정. */
+    if (opts.guideDocs?.length) {
+      levelsExecuted.push('AI_GUIDE');
+      try {
+        const evidence = await collectGuideEvidence(page);
+        // 화면 슬라이스를 전부 저장해 두고, 각 판정이 근거로 삼은 화면을 finding에 연결한다
+        // (위반 영역이 상단 KV 밖이어도 해당 화면이 첨부되도록)
+        const sliceKeys: string[] = [];
+        evidence.slices.forEach((buf, i) => {
+          const key = path.join('screenshots', opts.runId, `${opts.jobId}-guide-s${i + 1}.png`).replace(/\\/g, '/');
+          const fp = path.join(storageDir, key);
+          fs.mkdirSync(path.dirname(fp), { recursive: true });
+          fs.writeFileSync(fp, buf);
+          sliceKeys.push(key);
+        });
+        const guideShotKey = sliceKeys[0] ?? null;
+        const outcome = await judgeGuideCompliance({ url, docs: opts.guideDocs, evidence });
+        const results = outcome?.results ?? null;
+        if (outcome) guideUsage = outcome.usage;
+        if (results) {
+          for (const r of results) {
+            findings.push({
+              level: 'AI_GUIDE',
+              checkId: r.checkId,
+              verdict: r.verdict,
+              detail: r.detail,
+              screenshotKey: r.verdict === 'PASS' ? null : (r.sliceIndex ? sliceKeys[r.sliceIndex - 1] : null) ?? guideShotKey,
+            });
+          }
+        } else {
+          findings.push({
+            level: 'AI_GUIDE',
+            checkId: 'guide.judge',
+            verdict: 'NEEDS_REVIEW',
+            detail: { note: 'AI 판정 실패(모델 거절 또는 응답 파싱 불가) — 수동 확인 필요' },
+            screenshotKey: guideShotKey,
+          });
+        }
+      } catch (err) {
+        findings.push({
+          level: 'AI_GUIDE',
+          checkId: 'guide.judge',
+          verdict: 'NEEDS_REVIEW',
+          detail: { note: `프로덕트 가이드 검사 오류: ${(err as Error).message.slice(0, 200)} — H-Chat 연결(사무실망) 확인` },
+        });
+      }
+    }
+
     /* ---------- DATA_ISSUE 시그니처 (FR-5.1~5.2) ---------- */
     await applyDataIssueSignatures(page, profile, findings);
 
@@ -463,7 +520,7 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
         await opts.context.tracing.stop().catch(() => {});
       }
     }
-    return { findings, levelsExecuted, skippedUnchanged, fingerprint };
+    return { findings, levelsExecuted, skippedUnchanged, fingerprint, guideUsage };
   }
 }
 

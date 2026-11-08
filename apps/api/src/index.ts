@@ -28,6 +28,20 @@ async function main(): Promise<void> {
   const db = openDb();
   const repo = createRepo(db);
 
+  // 좀비 실행 복구: 이전 프로세스가 도중에 죽으면 실행이 DISCOVERING/RUNNING으로 영영 남아
+  // "다른 검사가 이미 진행 중" 가드에 걸려 새 실행을 시작할 수 없게 된다.
+  // 서버 부팅 시점에 진행 중이던 실행은 모두 실패 처리한다 (부팅 = 워커가 죽었다는 증거).
+  for (const r of repo.listRuns()) {
+    if (['PENDING', 'DISCOVERING', 'RUNNING'].includes(r.status)) {
+      repo.updateRun(r.id, {
+        status: 'FAILED',
+        finishedAt: new Date().toISOString(),
+        error: '서버가 재시작되어 실행이 중단되었습니다. 다시 실행해 주세요.',
+      });
+      console.log(`[recover] 중단된 실행 실패 처리: ${r.id} (${r.status} → FAILED)`);
+    }
+  }
+
   const app = Fastify({ logger: { level: 'warn' } });
   await app.register(cors, { origin: true });
 
@@ -113,6 +127,15 @@ function cleanupOldEvidence(retentionDays: number): void {
     }
   }
 }
+
+// 전역 안전망: 워커(Playwright)에서 새어 나온 비동기 예외가 서버 전체를 죽이지 않도록.
+// Node 기본 동작은 unhandledRejection 시 프로세스 종료 → 실행이 좀비로 남고 API가 내려간다.
+process.on('unhandledRejection', (reason) => {
+  console.error('[unhandledRejection]', reason instanceof Error ? reason.message : reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[uncaughtException]', err.message);
+});
 
 main().catch((err) => {
   console.error('서버 시작 실패:', err);

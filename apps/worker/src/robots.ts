@@ -2,6 +2,7 @@
  * robots.txt 존중 (FR-2.7) + sitemap.xml 시드 병합 (FR-2.3)
  * 외부 라이브러리 없이 단순 파서로 구현.
  */
+import { QA_USER_AGENT } from './ua.js';
 
 export interface RobotsRules {
   disallow: string[];
@@ -12,7 +13,7 @@ export async function loadRobots(baseUrl: string): Promise<RobotsRules> {
   const rules: RobotsRules = { disallow: [], sitemaps: [] };
   try {
     const origin = new URL(baseUrl).origin;
-    const res = await fetch(`${origin}/robots.txt`, { signal: AbortSignal.timeout(10000) });
+    const res = await fetch(`${origin}/robots.txt`, { headers: { 'user-agent': QA_USER_AGENT }, signal: AbortSignal.timeout(10000) });
     if (!res.ok) return rules;
     const text = await res.text();
     let appliesToUs = false;
@@ -46,17 +47,19 @@ export function isDisallowed(url: string, rules: RobotsRules | null): boolean {
   }
 }
 
-/** sitemap.xml에서 <loc> URL 추출 (sitemap index면 1단계 하위까지 병합) */
-export async function loadSitemapUrls(sitemapUrl: string, maxUrls = 2000): Promise<string[]> {
+/** sitemap.xml에서 <loc> URL 추출 (sitemap index면 1단계 하위까지 병합).
+ *  delayMs: 연속 fetch 사이 지연 — WAF 요청 제한 회피 (기본 500ms) */
+export async function loadSitemapUrls(sitemapUrl: string, maxUrls = 2000, delayMs = 500): Promise<string[]> {
   const urls: string[] = [];
   try {
-    const res = await fetch(sitemapUrl, { signal: AbortSignal.timeout(15000) });
+    const res = await fetch(sitemapUrl, { headers: { 'user-agent': QA_USER_AGENT }, signal: AbortSignal.timeout(15000) });
     if (!res.ok) return urls;
     const xml = await res.text();
     const locs = [...xml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)].map((m) => m[1]);
     if (/<sitemapindex/i.test(xml)) {
       for (const child of locs.slice(0, 10)) {
-        const childUrls = await loadSitemapUrls(child, maxUrls - urls.length);
+        await new Promise((ok) => setTimeout(ok, delayMs));
+        const childUrls = await loadSitemapUrls(child, maxUrls - urls.length, delayMs);
         urls.push(...childUrls);
         if (urls.length >= maxUrls) break;
       }

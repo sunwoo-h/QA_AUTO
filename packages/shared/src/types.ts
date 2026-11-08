@@ -15,7 +15,7 @@ export type RunStatus =
 
 export type QAJobStatus = 'QUEUED' | 'RUNNING' | 'DONE' | 'ERROR' | 'SKIPPED_UNCHANGED';
 
-export type CheckLevel = 'L0' | 'L1' | 'L2' | 'L3' | 'L4';
+export type CheckLevel = 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'AI_GUIDE';
 
 export type Verdict = 'PASS' | 'FAIL' | 'DATA_ISSUE' | 'NEEDS_REVIEW';
 
@@ -41,6 +41,9 @@ export interface ParamRules {
   keepParams?: string[];
   /** pathPattern별 identity param 강제 지정 */
   identityByPath?: Record<string, string[]>;
+  /** 승인된 경로 병합 그룹 (구조 지문 제안 → 사용자 승인) — 나열된 경로들을 하나의 페이지 유형으로 취급.
+   *  프로필별로 보관되며, 저장 이후의 탐색은 이 규칙으로 결정적으로 동작한다. */
+  pathMergeGroups?: string[][];
 }
 
 export interface SafetyCaps {
@@ -80,6 +83,19 @@ export interface DataIssueSignature {
   description?: string;
 }
 
+/** 프로덕트 가이드 바인딩 — 페이지 유형(pathPattern)에 Confluence 가이드 문서를 연결한다.
+ *  바인딩이 걸린 유형의 페이지에서만 AI 가이드 검사(AI_GUIDE 레벨)가 실행된다. */
+export interface GuideBinding {
+  /** 표시용 이름 (예: "Home 영역 가이드") */
+  label: string;
+  /** 적용할 페이지 유형의 pathPattern 글롭 목록 (예: "/it", "/it/index") — '*'는 한 세그먼트 */
+  appliesTo: string[];
+  /** 가이드 원문 소스 — Confluence 페이지 ID(REST, 토큰 필요) 또는 로컬 파일명(storage/guides/).
+   *  includeChildren이 true면 해당 Confluence 페이지의 직계 하위 페이지도 함께 로드한다
+   *  (깊이 1단계 — 가이드에 하위 문서가 추가되면 다음 실행부터 자동 반영). */
+  sources: { confluencePageId?: string; includeChildren?: boolean; file?: string; title?: string }[];
+}
+
 export interface SiteProfile {
   id: string;
   name: string;
@@ -95,6 +111,8 @@ export interface SiteProfile {
   safetyCaps: SafetyCaps;
   ignoreRobots: boolean;
   skipUnchanged: boolean;
+  /** 프로덕트 가이드 바인딩 — 비어 있으면 AI 가이드 검사 없음 */
+  guideBindings: GuideBinding[];
   createdAt: string;
   updatedAt: string;
 }
@@ -148,6 +166,28 @@ export interface RunStats {
   needsReview: number;
   jobsTotal: number;
   jobsDone: number;
+  /** 이번 탐색에서 새로 발견된 유형 이름 목록 (승인 화면 안내용) */
+  newTemplates?: string[];
+  /** 프로덕트 가이드 검사의 H-Chat 토큰 사용량 합계 (실측) */
+  guideTokens?: { inputTokens: number; outputTokens: number; calls: number };
+  /** 레이트 리밋 백오프 진행 상태 — 대기 중에는 탐색 진행이 멈추므로 "멈춘 것"과 구분해 보여준다.
+   *  untilEpochMs가 현재 시각보다 미래면 대기 중. 재개 시 untilEpochMs를 0으로 되돌린다. */
+  rateLimitBackoff?: { untilEpochMs: number; waitSec: number; count: number; max: number };
+  /** 탐색 방문 시도 수 (성공+실패) */
+  crawlAttempts?: number;
+  /** 탐색 중 페이지 로드 실패 수 — 크면 WAF 차단·부하 설정 문제 신호 */
+  crawlFailures?: number;
+  /** 사이트맵에서 시드로 병합된 URL 수 — 0이면 사이트맵 부재 또는 로드 실패 */
+  sitemapSeeded?: number;
+  /** 이 탐색이 "링크 오류 페이지 제외" 모드로 수행되었는지 (페이지 목록 추출용 옵션) */
+  excludeErrorPages?: boolean;
+  /** 탐색 중 주기 저장되는 진행 스냅샷 — 실행이 멈췄을 때 마지막 위치 확인용 */
+  queueRemaining?: number;
+  lastCrawledUrl?: string;
+  /** 링크 오류(HTTP 4xx/5xx)로 인벤토리에서 제외된 페이지 수 */
+  excludedErrorPages?: number;
+  /** 구조 지문 병합 제안 — 각 항목은 하나의 유형으로 묶자고 제안된 경로 목록 (승인 시 프로필 규칙으로 저장) */
+  structureMergeProposals?: string[][];
 }
 
 export interface QAJob {
@@ -260,14 +300,4 @@ export interface CheckScenarios {
   L2?: L2Check[];
   L3?: L3Check[];
   L4?: L4Scenario[];
-}
-
-/* ---------- Discovery 결과 ---------- */
-
-export interface DiscoveredTemplate {
-  pathPattern: string;
-  semanticName: string;
-  identityParamCandidates: string[];
-  instances: { normalizedUrl: string; identityValues: Record<string, string> }[];
-  isNew: boolean;
 }

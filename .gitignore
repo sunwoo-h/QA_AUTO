@@ -4,3 +4,8 @@ data/
 *.log
 .env
 .DS_Store
+
+# 임시 작업 스크립트 (세션 중 생성되는 일회성 파일)
+tmp-*.mts
+tmp-*.mjs
+tmp-*.js

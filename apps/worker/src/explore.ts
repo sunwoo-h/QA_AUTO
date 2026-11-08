@@ -134,6 +134,29 @@ export async function autoScroll(page: Page, maxSteps = 20): Promise<void> {
 }
 
 /**
+ * 탐색용 대기: DOM이 안정될 때까지 기다린다 (노드·링크 수가 연속 2회 무변화면 완료).
+ * networkidle은 트래킹 스크립트가 계속 도는 사이트에서 매번 타임아웃 끝까지 기다리게 되므로,
+ * 탐색이 실제로 필요로 하는 신호(링크가 다 렌더링됐는가)를 직접 관찰한다.
+ * 검사(QA) 단계는 리소스 로딩 자체가 검사 대상이라 기존 networkidle 대기를 유지한다.
+ */
+export async function waitForDomStable(page: Page, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let prev = -1;
+  let stable = 0;
+  while (Date.now() < deadline && stable < 2) {
+    const count = (await page
+      .evaluate(() => document.getElementsByTagName('*').length + document.querySelectorAll('a[href]').length)
+      .catch(() => -2)) as number;
+    if (count === prev) stable++;
+    else {
+      stable = 0;
+      prev = count;
+    }
+    await page.waitForTimeout(250).catch(() => {});
+  }
+}
+
+/**
  * '더보기'류 버튼을 사라질 때까지 클릭해 목록을 펼친다 (범용).
  * 텍스트 매칭(다국어) + "클릭 후 콘텐츠가 실제로 늘었는지" 확인으로 오클릭·무한루프를 방지한다.
  * 탐색 단계에서는 클릭 탐색의 후보 풀을 "초기 렌더 카드"가 아닌 목록 전체로 넓히는 데 쓰인다
@@ -165,8 +188,7 @@ export async function expandListContent(page: Page, maxClicks: number): Promise<
       .catch(() => false)) as boolean;
     if (!clicked) break;
     clicks++;
-    await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
-    await page.waitForTimeout(300);
+    await waitForDomStable(page, 2000);
     if (page.url() !== urlBefore) {
       await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
       clicks--;
@@ -206,13 +228,15 @@ export async function exploreClickNavigation(opts: {
   const startedAt = Date.now();
 
   // 풀 페이지 내비게이션은 문서 요청을 가로채 URL만 기록하고 차단 → 페이지 유지
+  // catch 필수: 페이지 이동·종료와 겹치면 abort/continue가 거부되는데,
+  // 잡지 않으면 unhandledRejection으로 서버 프로세스 전체가 죽는다.
   const interceptor = (route: Route) => {
     const req = route.request();
     if (req.isNavigationRequest() && req.frame() === page.mainFrame() && req.url() !== page.url()) {
       captured.push(req.url());
-      return route.abort('aborted');
+      return route.abort('aborted').catch(() => {});
     }
-    return route.continue();
+    return route.continue().catch(() => {});
   };
   await page.route('**/*', interceptor);
 
@@ -257,7 +281,7 @@ export async function exploreClickNavigation(opts: {
           discovered.add(after);
           productive.add(text);
           await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
-          await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+          await waitForDomStable(page, 2000);
           if (!page.url().startsWith(baseUrl.split('#')[0])) {
             // 복귀 실패 시 원래 페이지로 재이동, 그래도 실패하면 탐색 중단
             const ok = await page
@@ -268,7 +292,7 @@ export async function exploreClickNavigation(opts: {
               truncated = true;
               break outer;
             }
-            await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+            await waitForDomStable(page, 2000);
           }
         } else {
           // 무반응(모달·토글 등) → 그룹 전체 스킵하고 다음 실행에서도 건너뜀

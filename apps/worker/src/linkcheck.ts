@@ -2,6 +2,7 @@
  * LinkCheck — 외부/Legacy/Out-of-scope 링크 도달성 검사 (FR-4.4)
  * HEAD 요청, 실패 시 GET 폴백. 동일 URL은 Run 내 1회만 검사(테이블 unique로 캐시).
  */
+import { QA_USER_AGENT } from './ua.js';
 import type { WorkerDeps } from './deps.js';
 
 const MAX_REDIRECTS = 5;
@@ -34,7 +35,7 @@ export async function checkUrl(url: string): Promise<{ status: number | null; re
           method,
           redirect: 'manual',
           signal: AbortSignal.timeout(15000),
-          headers: { 'user-agent': 'OneWebQA-Bot/1.0 (link check)' },
+          headers: { 'user-agent': QA_USER_AGENT },
         });
         if (method === 'HEAD' && res.status >= 400 && res.status !== 404) continue; // HEAD 미지원 서버 → GET 폴백
         break;

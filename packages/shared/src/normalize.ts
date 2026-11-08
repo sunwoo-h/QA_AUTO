@@ -55,9 +55,70 @@ export function normalizeUrl(rawUrl: string, rules?: ParamRules): string {
   return `${url.protocol}//${url.host.toLowerCase()}${path}${query}`;
 }
 
-/** 정규화 URL에서 pathPattern(=pathname) 추출. v1은 쿼리 기반 병합만 지원(오픈 이슈 1). */
+/** 정규화 URL에서 pathPattern(=pathname) 추출. 경로 기반 병합은 탐색 완료 후 abstractPathPatterns가 수행. */
 export function pathPatternOf(normalizedUrl: string): string {
   return new URL(normalizedUrl).pathname;
+}
+
+/** 마지막이 아닌 세그먼트 추상화 임계: 뒤에 고정 세그먼트가 남아 구조가 보증되므로 낮게 */
+const MIN_MID_SIBLINGS = 3;
+/** 마지막 세그먼트 추상화 임계: 하위 페이지 종류(탭·섹션)가 오병합될 위험이 커서 보수적으로 */
+const MIN_LAST_SIBLINGS = 6;
+
+/**
+ * 경로 세그먼트 추상화 — 경로 기반 라우팅 유형화 (FR-1.4)
+ *
+ * 식별자가 쿼리가 아닌 경로 세그먼트에 들어가는 사이트
+ * (예: /de/modelle/picanto/entdecken vs /de/modelle/stonic/entdecken)를 위해,
+ * 탐색으로 모인 전체 경로 집합을 보고 "형제들 사이에서 값만 바뀌는 자리"를
+ * `*` 로 치환한 병합 패턴을 계산한다. 반환 Map에는 병합이 일어난 경로만 담긴다.
+ *
+ * 범용 규칙 (특정 사이트 가정 없음):
+ * - base path와 그 바로 다음 세그먼트(최상위 섹션)는 추상화하지 않는다
+ *   (/de/* 로 modelle·servicetermin 같은 다른 섹션이 합쳐지는 것을 방지)
+ * - base는 "고정 깊이"가 아니라 각 경로와 실제로 겹치는 접두만 인정한다 —
+ *   프로필 base가 /it/it인데 사이트가 /it로 리다이렉트해 콘텐츠가 /it 아래에 있어도
+ *   콘텐츠 세그먼트(모델명 등)를 base로 오인해 보호 구역에 넣지 않는다
+ * - 한 경로에서 후보 자리가 여럿이면 "서로 다른 값이 가장 많은 자리" 하나만 추상화
+ *   (모델×탭 격자에서 값이 많은 축이 데이터(모델), 적은 축이 페이지 종류(탭)라는 경험칙)
+ */
+export function abstractPathPatterns(patterns: string[], basePath = ''): Map<string, string> {
+  const stripHtml = (s: string) => s.replace(/\.html?$/, '');
+  const baseSegs = basePath.split('/').filter(Boolean).map(stripHtml);
+  const uniq = [...new Set(patterns)];
+  const segsOf = (p: string) => p.split('/').filter(Boolean);
+  const keyOf = (segs: string[], i: number) =>
+    i + '|' + segs.map((s, j) => (j === i ? '*' : s)).join('/');
+  /** 이 경로가 base와 실제로 겹치는 접두 세그먼트 수 */
+  const skipOf = (segs: string[]): number => {
+    let n = 0;
+    while (n < baseSegs.length && n < segs.length && stripHtml(segs[n]) === baseSegs[n]) n++;
+    return n;
+  };
+
+  // 자리별 통계: "그 자리만 비운 나머지 경로"가 같은 형제들이 그 자리에 어떤 값을 갖는지
+  const siblingValues = new Map<string, Set<string>>();
+  for (const p of uniq) {
+    const segs = segsOf(p);
+    for (let i = skipOf(segs) + 1; i < segs.length; i++) {
+      let set = siblingValues.get(keyOf(segs, i));
+      if (!set) siblingValues.set(keyOf(segs, i), (set = new Set()));
+      set.add(segs[i]);
+    }
+  }
+
+  const out = new Map<string, string>();
+  for (const p of uniq) {
+    const segs = segsOf(p);
+    let best: { i: number; count: number } | null = null;
+    for (let i = skipOf(segs) + 1; i < segs.length; i++) {
+      const count = siblingValues.get(keyOf(segs, i))!.size;
+      const min = i === segs.length - 1 ? MIN_LAST_SIBLINGS : MIN_MID_SIBLINGS;
+      if (count >= min && (!best || count > best.count)) best = { i, count };
+    }
+    if (best) out.set(p, '/' + segs.map((s, j) => (j === best!.i ? '*' : s)).join('/'));
+  }
+  return out;
 }
 
 /** 정규화 URL의 쿼리 파라미터를 객체로 반환 */
@@ -138,6 +199,44 @@ export function stableHash(input: string): number {
   return h >>> 0;
 }
 
+/** 외부 사이트 봇 방어에서 흔한 상태 코드 — 브라우저에선 정상인데 자동화 요청만 거부하는 경우.
+ *  400/403/405: 요청 차단, 429: 속도 제한, 999: LinkedIn 등 비표준 차단 코드.
+ *  404/410(진짜 없음)과 5xx(서버 장애)는 포함하지 않는다 — 그건 실제 결함이다. */
+export const BOT_BLOCK_STATUSES = new Set([400, 403, 405, 429, 999]);
+
+/**
+ * 링크 검사 결과가 "외부 사이트의 자동화 차단(봇 방어)"일 가능성이 높은지 판별.
+ * 페이스북·인스타그램·링크드인 등은 실제 브라우저가 아닌 HTTP 요청을 무조건 거부하므로,
+ * 외부 도메인 + 위 상태 코드 조합은 결함이 아니라 '확인 필요'로 분류한다 (특정 사이트 하드코딩 없음).
+ */
+export function isLikelyBotBlocked(url: string, baseUrl: string, status: number | null): boolean {
+  if (status === null || !BOT_BLOCK_STATUSES.has(status)) return false;
+  try {
+    return new URL(url).hostname.toLowerCase() !== new URL(baseUrl).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 경로 병합 그룹의 표시용 패턴 문자열 생성 — 공통 접두 세그먼트를 묶고 나머지를 {a,b}로 나열.
+ * 예: ['/de/impressum', '/de/rechtliche-hinweise'] → '/de/{impressum,rechtliche-hinweise}'
+ * 결정적(정렬 후 생성)이어서 실행 간 같은 그룹은 항상 같은 pathPattern이 된다.
+ */
+export function mergeGroupPattern(paths: string[]): string {
+  const sorted = [...new Set(paths)].sort();
+  if (sorted.length === 0) return '';
+  if (sorted.length === 1) return sorted[0];
+  const segLists = sorted.map((p) => p.split('/').filter(Boolean));
+  let prefixLen = 0;
+  while (segLists.every((s) => s.length > prefixLen && s[prefixLen] === segLists[0][prefixLen])) {
+    prefixLen++;
+  }
+  const prefix = segLists[0].slice(0, prefixLen).join('/');
+  const rest = segLists.map((s) => s.slice(prefixLen).join('/'));
+  return '/' + (prefix ? prefix + '/' : '') + '{' + rest.join(',') + '}';
+}
+
 /** pathPattern에서 사람이 읽을 시맨틱 명칭 초안 생성 (사용자 수정 가능, G4) */
 export function suggestSemanticName(pathPattern: string): string {
   const segments = pathPattern.split('/').filter(Boolean);
@@ -150,6 +249,18 @@ export function suggestSemanticName(pathPattern: string): string {
     commerce: '커머스',
   };
   const last = segments[segments.length - 1];
+  if (last.startsWith('{')) {
+    // 승인된 병합 그룹(/de/{impressum,kontakt} 등): 첫 항목 기준으로 명명
+    const first = last.slice(1, -1).split(',')[0].split('/').pop() ?? '';
+    const words = first.replace(/[-_]/g, ' ').trim();
+    return (words ? words.charAt(0).toUpperCase() + words.slice(1) + ' 외 ' : '') + '병합 그룹';
+  }
+  if (last === '*') {
+    // 경로 추상화 패턴(/pbv/vehicles/* 등): 부모 세그먼트 기준으로 상세 페이지 명명
+    const parent = segments[segments.length - 2] ?? '';
+    const words = parent.replace(/[-_]/g, ' ').trim();
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) + ' 상세 페이지' : '상세 페이지';
+  }
   if (known[last]) return known[last];
   const words = last.replace(/[-_]/g, ' ').trim();
   return words.charAt(0).toUpperCase() + words.slice(1) + ' 페이지';

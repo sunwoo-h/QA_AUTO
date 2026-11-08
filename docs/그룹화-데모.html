@@ -217,7 +217,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>탐색 그룹화가 검사 비용을 줄이는 방식</h1>
+  <h1>탐색 그룹화가  비용을 줄이는 방식</h1>
   <p class="desc">
     예를 들어, 페이지 A·B·C를 탐색하면 각자 링크를 쏟아냅니다.
     <br/>
@@ -240,7 +240,7 @@
 
     <!-- 정규화 → 그룹화 (2단계) -->
     <section class="panel good">
-      <h2>OneWeb QA — 정규화 후 유형 그룹화</h2>
+      <h2>OneWeb QA - 정규화 후 유형 그룹화</h2>
       <div class="sub">① 같은 URL을 하나로 병합 → ② 구조가 같은 페이지에 시맨틱 이름을 붙여 그룹화</div>
       <div class="sources" data-side="right"></div>
       <div class="down">↓</div>
@@ -251,7 +251,7 @@
         <div class="funnel">② 유형 그룹화 — 시맨틱 이름 부여</div>
         <div class="buckets" id="buckets"></div>
       </div>
-      <div class="counter"><span class="num" id="rightNum">0</span> 건 검사 <span class="note" id="rightNote"></span></div>
+      <div class="counter"><span class="num" id="rightNum">0</span> 건 탐색 <span class="note" id="rightNote"></span></div>
     </section>
   </div>
 
@@ -390,7 +390,7 @@
           leftCount += 1;
           if (isDupL) dupCount += 1;
           $('#leftNum').textContent = leftCount;
-          $('#leftNote').textContent = dupCount ? `— 같은 페이지 재검사 ${dupCount}건 포함` : '';
+          $('#leftNote').textContent = dupCount ? `— 같은 페이지 재 ${dupCount}건 포함` : '';
         });
         seenLeft.add(link.url);
 

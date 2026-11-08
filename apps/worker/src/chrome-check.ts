@@ -22,10 +22,12 @@ import type { Browser, Page, Route } from 'playwright';
 import type { PageInstance, SiteProfile } from '@oneweb-qa/shared';
 import path from 'node:path';
 import fs from 'node:fs';
+import { QA_USER_AGENT } from './ua.js';
 import type { WorkerDeps } from './deps.js';
 import { installSafeguards } from './safeguard.js';
 import { dismissConsentBanners, DENY_CLICK_TEXT } from './explore.js';
 import { checkUrl } from './linkcheck.js';
+import { isLikelyBotBlocked } from '@oneweb-qa/shared';
 
 const MAX_HOVER_ITEMS = 30;
 const MAX_LINKS = 200;
@@ -41,9 +43,15 @@ const NAV_ITEM_SELECTOR =
   '[role="banner"] a, [role="banner"] button, [role="navigation"] a, [role="navigation"] button';
 
 /** soft-404 의심 신호 (다국어 에러 페이지 제목 패턴) */
-const SOFT_404_TITLE =
+export const SOFT_404_TITLE =
   /(\b404\b|not\s?found|non\s+(è\s+)?(stata\s+)?trovat|introuvable|nicht\s+gefunden|no\s+encontrad|찾을 수 없|존재하지 않)/i;
-const ERROR_PATH = /(^|\/)(404|error|not-?found|page-?unavailable)(\/|\.|$)/i;
+export const ERROR_PATH = /(^|\/)(404|error|not-?found|page-?unavailable)(\/|\.|$)/i;
+
+/** 페이지 본문(대표 제목·에러 컴포넌트)에 렌더링되는 에러 신호 — 제목보다 넓은 다국어 패턴.
+ *  HTTP 200이지만 화면에 "페이지를 찾을 수 없습니다 / Oops / 문제가 발생했습니다"류가 뜨는 경우를 잡는다.
+ *  본문 대표 제목(h1)에만 적용해 오탐을 막는다 (일반 페이지가 어딘가에서 error를 언급하는 것과 구분). */
+export const ERROR_HEADING =
+  /(\b404\b|\b410\b|\b500\b|not\s?found|page\s+(not\s+available|unavailable|doesn'?t\s+exist)|non\s+(è\s+)?(stata\s+)?trovat|introuvable|nicht\s+gefunden|seite\s+existiert\s+nicht|no\s+encontrad|no\s+existe|ikke\s+funnet|finnes\s+ikke|sidan\s+kunde\s+inte|oops|something\s+went\s+wrong|went\s+wrong|error\s+occurred|찾을\s?수\s?없|존재하지\s?않|페이지를?\s?찾|문제가\s?발생|오류가\s?발생)/i;
 
 /**
  * 페이지 컨텍스트 헬퍼 — 문자열 소스로 전달 (tsx/esbuild __name 직렬화 문제 회피).
@@ -173,7 +181,7 @@ interface ChromeIssue {
 async function sniffSoft404(url: string): Promise<string | null> {
   try {
     const res = await fetch(url, {
-      headers: { 'user-agent': 'OneWebQA-Bot/1.0 (chrome check)', accept: 'text/html' },
+      headers: { 'user-agent': QA_USER_AGENT, accept: 'text/html' },
       signal: AbortSignal.timeout(15000),
     });
     if (ERROR_PATH.test(new URL(res.url).pathname)) {
@@ -206,7 +214,7 @@ export async function runChromeCheck(opts: {
   repo.updateJob(job.id, { status: 'RUNNING' });
 
   const context = await browser.newContext({
-    userAgent: 'OneWebQA-Bot/1.0 (internal site QA)',
+    userAgent: QA_USER_AGENT,
     viewport: { width: 1440, height: 900 },
     locale: profile.locale,
   });
@@ -414,12 +422,15 @@ export async function runChromeCheck(opts: {
     // ---- 5. findings 기록 ----
     for (const it of issues) {
       const first = it.sources[0];
+      // 외부 도메인 + 봇 차단성 상태 코드(400/403/405/429/999)는 결함이 아니라 '확인 필요':
+      // 페이스북 등 SNS는 실제 브라우저가 아닌 요청을 무조건 거부한다 (사용자 접속은 정상)
+      const botBlocked = it.kind === 'BROKEN' && isLikelyBotBlocked(it.targetUrl, profile.baseUrl, it.httpStatus);
       repo.createFinding({
         qaJobId: job.id,
         runId,
         level: 'L2',
         checkId: `chrome.link:${it.targetUrl}`,
-        verdict: it.kind === 'BROKEN' ? 'FAIL' : 'NEEDS_REVIEW',
+        verdict: it.kind === 'BROKEN' && !botBlocked ? 'FAIL' : 'NEEDS_REVIEW',
         detail: {
           targetUrl: it.targetUrl,
           linkText: first?.text ?? '',
@@ -429,6 +440,9 @@ export async function runChromeCheck(opts: {
           sources: it.sources,
           httpStatus: it.httpStatus,
           ...(it.signal ? { signal: it.signal } : {}),
+          ...(botBlocked
+            ? { signal: '외부 사이트의 자동화 차단(봇 방어)일 가능성이 높습니다 — 브라우저에서 직접 확인해 주세요' }
+            : {}),
           ...(it.redirectChain?.length ? { redirectChain: it.redirectChain } : {}),
           note: '모든 페이지에 공통 노출되는 영역(헤더/메뉴/푸터)의 내비게이션 — Run당 1회 검사',
         },

@@ -5,13 +5,20 @@ import path from 'node:path';
 import fs from 'node:fs';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
+  classifyGtContent,
+  gtSeedDictionary,
+  isHomeUrl,
   validateCheckScenarios,
   type CheckScenarios,
+  type GtClassification,
+  type GtPageSignals,
   type PageTemplate,
   type ScopeLevel,
   type SiteProfile,
 } from '@oneweb-qa/shared';
-import { generateAISummaries, generateScenarioDraft, runDiscovery, runQa, type SamplingOverride, type WorkerDeps } from '@oneweb-qa/worker';
+import { buildGtWorkbook, type GtRow } from './gt-excel.js';
+import { generateAISummaries, generateScenarioDraft, runDiscovery, runQa, suggestGtTypes, translateGtDictionary, type GtAiItem, type GtAiSuggestion, type SamplingOverride, type WorkerDeps } from '@oneweb-qa/worker';
+import { GT_CATALOG } from '@oneweb-qa/shared';
 import type { Repo } from './repo.js';
 import { eventHub } from './events.js';
 import { STORAGE_DIR } from './db.js';
@@ -118,6 +125,326 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     return updated ?? reply.code(404).send({ error: 'Profile not found' });
   });
 
+  /* ---------- GT/Local 분류 (페이지 유형 분류 기능) ---------- */
+
+  /** GT 분류 파생 데이터 파일 경로 (DB가 아닌 storage 아래 보관) */
+  type GtFileKind = 'gt-signals' | 'gt-ai' | 'gt-confirmed' | 'gt-dict';
+  const gtFilePath = (kind: GtFileKind, profileId: string) => path.join(STORAGE_DIR, kind, `${profileId}.json`);
+
+  const readGtJson = <T>(kind: GtFileKind, profileId: string): T | null => {
+    try {
+      return JSON.parse(fs.readFileSync(gtFilePath(kind, profileId), 'utf-8')) as T;
+    } catch {
+      return null;
+    }
+  };
+
+  const writeGtJson = (kind: GtFileKind, profileId: string, data: unknown): void => {
+    const file = gtFilePath(kind, profileId);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(data, null, 1));
+  };
+
+  /** 사람 확정: pathPattern → { typeId (null = Local 확정), confirmedAt } */
+  type GtConfirmations = Record<string, { typeId: string | null; confirmedAt: string }>;
+
+  /** 프로필별 판정 사전: 영어 시드 + (있으면) AI 생성 현지어 + 사람 확정에서 학습된 어휘 병합 */
+  interface GtDictFile {
+    locale?: string;
+    generatedAt?: string;
+    /** AI가 생성한 현지어 어휘 */
+    localized?: Record<string, string[]>;
+    /** 사람 확정에서 학습된 어휘 (페이지 H1 등) */
+    learned?: Record<string, string[]>;
+  }
+  const loadDictionary = (profileId: string): { dict: Record<string, string[]>; file: GtDictFile | null } => {
+    const file = readGtJson<GtDictFile>('gt-dict', profileId);
+    const dict = gtSeedDictionary();
+    for (const src of [file?.localized, file?.learned]) {
+      if (!src) continue;
+      for (const [id, terms] of Object.entries(src)) {
+        if (!(id in dict) || !Array.isArray(terms)) continue;
+        dict[id] = [...new Set([...dict[id], ...terms])];
+      }
+    }
+    return { dict, file };
+  };
+
+  /** 프로필의 활성 인벤토리 전체를 GT/Local로 분류 (콘텐츠 기반).
+   *  판정 우선순위: 사람 확정 > 규칙(기준주소 Home + 콘텐츠 사전 매칭) > AI 제안(주석만). */
+  const buildGtRows = (profile: SiteProfile): GtRow[] => {
+    const ai = readGtJson<{ suggestions: Record<string, GtAiSuggestion> }>('gt-ai', profile.id)?.suggestions ?? {};
+    const confirmed = readGtJson<GtConfirmations>('gt-confirmed', profile.id) ?? {};
+    const { dict } = loadDictionary(profile.id);
+    const signals = readGtJson<Record<string, GtPageSignals>>('gt-signals', profile.id) ?? {};
+    const rows: GtRow[] = [];
+    for (const t of repo.listTemplates(profile.id)) {
+      for (const inst of repo.listInstances(t.id, true)) {
+        // 구조적 예외(Home) → 콘텐츠 판정 순. URL은 Home 판정 외에는 쓰지 않는다.
+        const c: GtClassification = isHomeUrl(inst.normalizedUrl, profile.baseUrl)
+          ? { kind: 'GT', typeId: 'home', typeName: 'Home', matched: '기준 주소' }
+          : classifyGtContent(signals[t.pathPattern], dict);
+        let row: GtRow = {
+          url: inst.normalizedUrl,
+          pathPattern: t.pathPattern,
+          semanticName: t.semanticName,
+          source: '규칙',
+          aiSuggestion: null,
+          ...c,
+        };
+        const conf = confirmed[t.pathPattern];
+        if (conf !== undefined) {
+          // 최우선: 사람 확정 (규칙·AI 제안을 모두 덮는다)
+          const def = conf.typeId ? GT_CATALOG.find((d) => d.id === conf.typeId) : null;
+          row = {
+            ...row,
+            kind: def ? 'GT' : 'LOCAL',
+            typeId: def?.id ?? null,
+            typeName: def?.name ?? null,
+            matched: '사용자 확정',
+            source: '사람 확정',
+          };
+        } else if (c.kind === 'LOCAL') {
+          // AI 제안은 "주석"으로만 붙인다 — 분류는 사람이 확정하기 전까지 Local 유지
+          const s = ai[t.pathPattern];
+          if (s?.typeId) {
+            const def = GT_CATALOG.find((d) => d.id === s.typeId);
+            if (def) {
+              row.aiSuggestion = {
+                typeId: def.id,
+                typeName: def.name,
+                confidence: s.confidence,
+                reason: s.reason,
+              };
+            }
+          }
+        }
+        rows.push(row);
+      }
+    }
+    rows.sort((a, b) => (a.url < b.url ? -1 : 1));
+    return rows;
+  };
+
+  /** GT 카탈로그 (확정 UI의 드롭다운용) */
+  app.get('/api/gt-catalog', async () =>
+    GT_CATALOG.map(({ id, name, tableNo }) => ({ id, name, tableNo })).sort((a, b) => a.tableNo - b.tableNo),
+  );
+
+  /** 프로필 판정 사전 조회 — 영어 시드/현지어/학습 어휘를 구분해 반환 */
+  app.get('/api/site-profiles/:id/gt-dictionary', async (req, reply) => {
+    const profile = repo.getProfile((req.params as { id: string }).id);
+    if (!profile) return reply.code(404).send({ error: 'Profile not found' });
+    const { file } = loadDictionary(profile.id);
+    const seed = gtSeedDictionary();
+    return {
+      locale: profile.locale,
+      generatedAt: file?.generatedAt ?? null,
+      types: GT_CATALOG.filter((d) => d.id !== 'home').map((d) => ({
+        id: d.id,
+        name: d.name,
+        seed: seed[d.id],
+        localized: file?.localized?.[d.id] ?? [],
+        learned: file?.learned?.[d.id] ?? [],
+      })),
+    };
+  });
+
+  /** AI로 현지어 사전 생성 (버튼 전용 — 1회 생성 후 캐시, 이후 판정은 결정적) */
+  app.post('/api/site-profiles/:id/gt-dictionary/generate', async (req, reply) => {
+    const profile = repo.getProfile((req.params as { id: string }).id);
+    if (!profile) return reply.code(404).send({ error: 'Profile not found' });
+    const { dictionary, error } = await translateGtDictionary({
+      seed: gtSeedDictionary(),
+      typeNames: Object.fromEntries(GT_CATALOG.map((d) => [d.id, d.name])),
+      locale: profile.locale,
+      siteName: profile.name,
+    });
+    if (!dictionary) {
+      const hint = error?.includes('expired') || error?.includes('401')
+        ? 'H-Chat API 키가 만료되었습니다 — 재발급 후 .env를 교체해 주세요.'
+        : 'H-Chat(사내망) 연결을 확인해 주세요.';
+      return reply.code(502).send({ error: `${hint}${error ? ` (상세: ${error})` : ''}` });
+    }
+    const prev = readGtJson<GtDictFile>('gt-dict', profile.id);
+    writeGtJson('gt-dict', profile.id, {
+      locale: profile.locale,
+      generatedAt: new Date().toISOString(),
+      localized: dictionary,
+      learned: prev?.learned ?? {},
+    } satisfies GtDictFile);
+    const termCount = Object.values(dictionary).reduce((s, t) => s + t.length, 0);
+    return { ok: true, types: Object.keys(dictionary).length, terms: termCount };
+  });
+
+  // 사람 확정 저장/해제 — 확정은 규칙·AI보다 우선하며 프로필별로 보관된다
+  app.post('/api/site-profiles/:id/gt-confirm', async (req, reply) => {
+    const profile = repo.getProfile((req.params as { id: string }).id);
+    if (!profile) return reply.code(404).send({ error: 'Profile not found' });
+    const body = req.body as { decisions?: { pathPattern?: string; typeId?: string | null; clear?: boolean }[] };
+    const decisions = (body.decisions ?? []).filter((d) => typeof d.pathPattern === 'string' && d.pathPattern);
+    if (decisions.length === 0) return reply.code(400).send({ error: '저장할 확정 항목이 없습니다.' });
+    const validIds = new Set(GT_CATALOG.map((d) => d.id));
+    const map = readGtJson<GtConfirmations>('gt-confirmed', profile.id) ?? {};
+    let applied = 0;
+    for (const d of decisions) {
+      if (d.clear) {
+        if (d.pathPattern! in map) {
+          delete map[d.pathPattern!];
+          applied++;
+        }
+        continue;
+      }
+      const typeId = d.typeId != null && validIds.has(d.typeId) ? d.typeId : null;
+      map[d.pathPattern!] = { typeId, confirmedAt: new Date().toISOString() };
+      applied++;
+    }
+    writeGtJson('gt-confirmed', profile.id, map);
+
+    // ---- 어휘 학습 (선순환의 마지막 고리) ----
+    // GT로 확정됐는데 콘텐츠 규칙이 아무 근거도 못 찾았던 유형이라면, 그 페이지의 H1을
+    // 이 프로필의 판정 사전(학습 어휘)에 추가한다 → 같은 언어의 유사 페이지가 다음부터
+    // 규칙으로 분류된다. URL이 아니라 페이지가 스스로를 부르는 이름을 배우는 방식.
+    const { dict: dictNow } = loadDictionary(profile.id);
+    const signalsNow = readGtJson<Record<string, GtPageSignals>>('gt-signals', profile.id) ?? {};
+    const dictFile = readGtJson<GtDictFile>('gt-dict', profile.id) ?? {};
+    const learned: Record<string, string[]> = dictFile.learned ?? {};
+    const newlyLearned: { keyword: string; typeName: string }[] = [];
+    for (const d of decisions) {
+      if (d.clear || !d.typeId || !validIds.has(d.typeId) || d.typeId === 'home') continue;
+      const sig = signalsNow[d.pathPattern!];
+      const h1 = (sig?.h1 ?? '').trim();
+      if (h1.length < 3 || h1.length > 60) continue;
+      const c = classifyGtContent(sig, dictNow);
+      if (c.kind === 'GT' && c.typeId === d.typeId) continue; // 규칙이 이미 맞게 판정 → 학습 불필요
+      const exists = Object.values(learned).some((terms) => terms.some((t) => t.toLowerCase() === h1.toLowerCase()));
+      if (exists) continue; // 어휘 전역 중복(유형 충돌) 방지
+      (learned[d.typeId] ??= []).push(h1);
+      newlyLearned.push({ keyword: h1, typeName: GT_CATALOG.find((x) => x.id === d.typeId)?.name ?? d.typeId });
+    }
+    if (newlyLearned.length > 0) {
+      writeGtJson('gt-dict', profile.id, { ...dictFile, learned } satisfies GtDictFile);
+    }
+
+    return { applied, totalConfirmed: Object.keys(map).length, learned: newlyLearned };
+  });
+
+  // 규칙 미분류 유형에 대한 AI 보조 판정 실행 (버튼 전용 — 자동 실행 없음)
+  app.post('/api/site-profiles/:id/gt-ai-classify', async (req, reply) => {
+    const profile = repo.getProfile((req.params as { id: string }).id);
+    if (!profile) return reply.code(404).send({ error: 'Profile not found' });
+    const signals = readGtJson<Record<string, Record<string, unknown>>>('gt-signals', profile.id);
+    if (!signals) {
+      return reply.code(409).send({ error: '페이지 시그널이 없습니다 — 먼저 탐색을 한 번 실행해 주세요 (탐색 시 자동 수집됩니다).' });
+    }
+    const { dict: dictForAi } = loadDictionary(profile.id);
+    const candidates: GtAiItem[] = [];
+    let noSignal = 0;
+    for (const t of repo.listTemplates(profile.id)) {
+      const inst = repo.listInstances(t.id, true)[0];
+      if (!inst) continue;
+      if (isHomeUrl(inst.normalizedUrl, profile.baseUrl)) continue;
+      const c = classifyGtContent(
+        (signals as Record<string, GtPageSignals>)[t.pathPattern],
+        dictForAi,
+      );
+      if (c.kind === 'GT') continue; // 콘텐츠 규칙이 판정한 유형은 제외
+      // 시그널이 없는 유형(빈 문서·봇 게이팅 등)도 URL만으로 추정하도록 포함 —
+      // AI가 경로 슬러그에서 유형을 읽어낼 수 있고, 없으면 null(Local 유지)로 답한다
+      const sig = signals[t.pathPattern];
+      if (!sig) noSignal++;
+      candidates.push({
+        pathPattern: t.pathPattern,
+        url: inst.normalizedUrl,
+        signals: sig ?? { note: '페이지 시그널 없음(빈 문서) — URL 경로만으로 판단' },
+      });
+    }
+    if (candidates.length === 0) {
+      return { suggested: 0, candidates: 0, noSignal, message: '규칙이 분류하지 못한 유형이 없습니다.' };
+    }
+    const { suggestions: out, error: aiError } = await suggestGtTypes({
+      items: candidates,
+      siteName: profile.name,
+      baseUrl: profile.baseUrl,
+      locale: profile.locale,
+    });
+    if (!out) {
+      // 실제 실패 사유를 그대로 전달 + 흔한 원인별 안내 (사내망/키 만료를 구분)
+      const hint = aiError?.includes('expired') || aiError?.includes('401')
+        ? 'H-Chat API 키가 만료되었습니다 — 키를 재발급해 .env의 ANTHROPIC_API_KEY를 교체해 주세요.'
+        : aiError?.includes('Connection') || aiError?.includes('403')
+          ? 'H-Chat(사내망) 연결을 확인해 주세요 — 재택 환경에서는 사용할 수 없습니다.'
+          : 'H-Chat 호출에 실패했습니다.';
+      return reply.code(502).send({ error: `${hint}${aiError ? ` (상세: ${aiError})` : ''}` });
+    }
+    fs.mkdirSync(path.dirname(gtFilePath('gt-ai', profile.id)), { recursive: true });
+    fs.writeFileSync(
+      gtFilePath('gt-ai', profile.id),
+      JSON.stringify({ generatedAt: new Date().toISOString(), suggestions: out }, null, 1),
+    );
+    const suggested = Object.values(out).filter((s) => s.typeId).length;
+    return { suggested, candidates: candidates.length, noSignal };
+  });
+
+  app.get('/api/site-profiles/:id/gt-classification', async (req, reply) => {
+    const profile = repo.getProfile((req.params as { id: string }).id);
+    if (!profile) return reply.code(404).send({ error: 'Profile not found' });
+    const rows = buildGtRows(profile);
+    const byType = new Map<string, number>();
+    for (const r of rows) {
+      if (r.kind !== 'LOCAL' && r.typeName) byType.set(`${r.kind}:${r.typeName}`, (byType.get(`${r.kind}:${r.typeName}`) ?? 0) + 1);
+    }
+    return {
+      total: rows.length,
+      gt: rows.filter((r) => r.kind === 'GT').length,
+      local: rows.filter((r) => r.kind === 'LOCAL').length,
+      aiSuggested: rows.filter((r) => r.aiSuggestion).length,
+      confirmed: rows.filter((r) => r.source === '사람 확정').length,
+      // 미해결 = GT로 확정되지 않은 Local 전부(사람 확정·AI 제안 없음). "약한 신호"로 매칭됐어도
+      // GT 임계에 못 미쳐 Local이면 AI 보조 판정 대상이다 — matched 유무로 제외하지 않는다.
+      unresolved: rows.filter((r) => r.kind === 'LOCAL' && r.source !== '사람 확정' && !r.aiSuggestion).length,
+      byType: [...byType.entries()].map(([key, count]) => ({ key, count })),
+      rows,
+    };
+  });
+
+  app.get('/api/site-profiles/:id/gt-classification.xlsx', async (req, reply) => {
+    const profile = repo.getProfile((req.params as { id: string }).id);
+    if (!profile) return reply.code(404).send({ error: 'Profile not found' });
+    const rows = buildGtRows(profile);
+    const wb = buildGtWorkbook(profile, rows);
+    const buffer = await wb.xlsx.writeBuffer();
+    const filename = encodeURIComponent(`GT분류_${profile.name}.xlsx`);
+    reply
+      .header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('Content-Disposition', `attachment; filename="gt-classification.xlsx"; filename*=UTF-8''${filename}`);
+    return reply.send(Buffer.from(buffer));
+  });
+
+  // 구조 지문 병합 제안 승인 → 프로필 규칙으로 저장 (다음 탐색부터 결정적으로 적용)
+  app.post('/api/site-profiles/:id/merge-groups', async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    const profile = repo.getProfile(id);
+    if (!profile) return reply.code(404).send({ error: 'Profile not found' });
+    const body = req.body as { groups?: string[][] };
+    const groups = (body.groups ?? []).filter(
+      (g) => Array.isArray(g) && g.length >= 2 && g.every((p) => typeof p === 'string' && p.startsWith('/')),
+    );
+    if (groups.length === 0) return reply.code(400).send({ error: '저장할 병합 그룹이 없습니다.' });
+    const existing = profile.paramRules.pathMergeGroups ?? [];
+    const keyOf = (g: string[]) => [...g].sort().join('|');
+    const seen = new Set(existing.map(keyOf));
+    const merged = [...existing];
+    for (const g of groups) {
+      if (!seen.has(keyOf(g))) {
+        merged.push([...g].sort());
+        seen.add(keyOf(g));
+      }
+    }
+    repo.updateProfile(id, { paramRules: { ...profile.paramRules, pathMergeGroups: merged } });
+    return { ok: true, total: merged.length };
+  });
+
   app.delete('/api/site-profiles/:id', async (req, reply) => {
     const id = (req.params as { id: string }).id;
     // 탐색·검사가 돌고 있는 프로필은 삭제 불가 (워커가 쓰는 데이터가 cascade로 지워지는 것 방지)
@@ -141,7 +468,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
   // Run 생성 → Discovery 시작 (FR-8.1)
   // 탐색 URL은 프로필 설정(startUrls)에서 가져온다 — 실행 시 별도 입력 없음
   app.post('/api/runs', async (req, reply) => {
-    const body = req.body as { siteProfileId?: string; scopeLevel?: ScopeLevel };
+    const body = req.body as { siteProfileId?: string; scopeLevel?: ScopeLevel; excludeErrorPages?: boolean };
     if (!body?.siteProfileId || !body?.scopeLevel) {
       return reply.code(400).send({ error: 'siteProfileId, scopeLevel은 필수입니다.' });
     }
@@ -166,6 +493,11 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
       scopeLevel: body.scopeLevel,
       startUrls: profile.startUrls,
     });
+    if (body.excludeErrorPages) {
+      // 페이지 목록 추출용 옵션 — 탐색 시 HTTP 오류(4xx/5xx) 페이지를 인벤토리에서 제외.
+      // 실행 단위 플래그라 run.stats에 보관한다 (탐색 종료 시 spread로 보존됨)
+      repo.updateRun(run.id, { stats: { ...run.stats, excludeErrorPages: true } as never });
+    }
     // 비동기 잡: API는 등록만 하고 즉시 반환 (4.1 설계 원칙)
     runDiscovery(deps, run.id).catch((err) => {
       deps.log(`Discovery 오류: ${err.message}`);

@@ -133,6 +133,8 @@ export default function StartPage() {
   const [inventory, setInventory] = useState<{ totalPages: number; templateCount: number } | null>(null);
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(false);
+  // 링크 오류(4xx/5xx) 페이지를 탐색 결과에서 제외 — 페이지 목록 추출용 (기본 꺼짐, QA 목적 시 끔)
+  const [excludeErrorPages, setExcludeErrorPages] = useState(false);
 
   useEffect(() => {
     api.get<SiteProfile[]>('/api/site-profiles').then((list) => {
@@ -164,7 +166,11 @@ export default function StartPage() {
     setError('');
     setStarting(true);
     try {
-      const run = await api.post<Run>('/api/runs', { siteProfileId: profileId, scopeLevel: scope });
+      const run = await api.post<Run>('/api/runs', {
+        siteProfileId: profileId,
+        scopeLevel: scope,
+        ...(excludeErrorPages ? { excludeErrorPages: true } : {}),
+      });
       navigate(`/runs/${run.id}`);
     } catch (err) {
       setError((err as Error).message);
@@ -246,6 +252,23 @@ export default function StartPage() {
             <div className="hint" style={{ marginTop: 6 }}>
               예상 시간은 지난 탐색 기준 {inventory.totalPages}페이지·현재 안전장치 설정으로 추정한 값이며(승인 대기 시간 제외),
               사이트 응답 속도에 따라 달라질 수 있습니다.
+            </div>
+          )}
+        </div>
+
+        <div className="field" style={{ marginTop: 4 }}>
+          <label className="row" style={{ gap: 0 }}>
+            <input
+              type="checkbox"
+              checked={excludeErrorPages}
+              onChange={(e) => setExcludeErrorPages(e.target.checked)}
+            />
+            링크 오류 페이지를 탐색 결과에서 제외 (404 등)
+          </label>
+          {excludeErrorPages && (
+            <div className="hint" style={{ marginTop: 4 }}>
+              페이지 목록 추출용 옵션입니다 — HTTP 오류(4xx/5xx) 페이지가 인벤토리에서 빠집니다.
+              QA 검사 목적일 때는 꺼두세요 (404도 검사 대상이어야 하니까요).
             </div>
           )}
         </div>

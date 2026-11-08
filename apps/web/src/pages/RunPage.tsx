@@ -229,7 +229,7 @@ export default function RunPage({ runId }: { runId: string }) {
       {run.deepTarget && <DeepRecheckBanner run={run} />}
       {run.status === 'FAILED' && <div className="error-box">실행 실패: {run.error}</div>}
       {run.status === 'DISCOVERING' || run.status === 'PENDING' ? (
-        <DiscoveryProgress feed={feed} />
+        <DiscoveryProgress feed={feed} run={run} />
       ) : run.status === 'AWAITING_APPROVAL' ? (
         <ApprovalView run={run} onApproved={refresh} />
       ) : run.status === 'RUNNING' ? (
@@ -238,12 +238,7 @@ export default function RunPage({ runId }: { runId: string }) {
       ) : run.status === 'COMPLETED' ? (
         <ResultsView run={run} />
       ) : run.status === 'CANCELED' ? (
-        <div className="card">
-          <h3>실행이 취소되었습니다</h3>
-          <p className="muted">
-            진행 중이던 검사가 중단되었습니다. <a href="#/">실행 탭</a>에서 새 QA를 시작할 수 있습니다.
-          </p>
-        </div>
+        <CanceledView run={run} />
       ) : null}
     </>
   );
@@ -270,15 +265,37 @@ function DiscoveryMotion() {
   );
 }
 
-function DiscoveryProgress({ feed }: { feed: FeedEntry[] }) {
+function DiscoveryProgress({ feed, run }: { feed: FeedEntry[]; run: Run }) {
   // 최신 탐색 이벤트에서 발견 페이지 수 추출 (표시용)
   const lastDiscovery = [...feed].reverse().find((e) => e.type === 'discovery.progress');
   const crawled = lastDiscovery?.text.match(/\[탐색\] (\d+)페이지/)?.[1];
+  // 레이트 리밋 대기: 이 동안에는 진행이 멈추므로 "멈춘 것"과 구분해 남은 시간을 보여준다
+  const backoff = run.stats.rateLimitBackoff;
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!backoff?.untilEpochMs) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [backoff?.untilEpochMs]);
+  const remainSec = backoff?.untilEpochMs ? Math.max(0, Math.ceil((backoff.untilEpochMs - now) / 1000)) : 0;
+  const waiting = remainSec > 0;
   return (
     <div className="card">
+      {waiting && (
+        <div className="error-box" style={{ background: 'var(--warn-bg, #FFF6E0)', color: 'var(--ink, #171A21)', marginBottom: 12 }}>
+          <strong>레이트 리밋 대기 중 — {Math.floor(remainSec / 60)}분 {remainSec % 60}초 후 재개</strong>
+          <div style={{ fontSize: 13, marginTop: 4 }}>
+            대상 사이트가 요청 과다(HTTP 429)로 접속을 거부해, 차단이 길어지지 않도록 탐색을 잠시 멈춘 상태입니다 (백오프 {backoff?.count}/{backoff?.max}회).
+            대기 중에는 진행 수치가 늘지 않으며, 시간이 지나면 자동으로 이어서 탐색합니다.
+          </div>
+          <div style={{ fontSize: 12, marginTop: 4 }} className="muted">
+            반복된다면 프로필 설정에서 요청 지연(requestDelayMs)을 늘리거나 동시성을 낮춰 주세요.
+          </div>
+        </div>
+      )}
       <div className="progress-hero">
         <DiscoveryMotion />
-        <h3>페이지 탐색 중…</h3>
+        <h3>{waiting ? '탐색 일시 대기 중…' : '페이지 탐색 중…'}</h3>
         <p className="muted">시작 URL에서 링크를 따라가며 검사 대상 페이지를 수집하고 있습니다.</p>
         <div className="progress-caption">
           {crawled ? `지금까지 ${crawled}페이지 발견` : '탐색을 시작하고 있어요'} · 사이트 규모에 따라 몇 분 걸릴 수 있어요
@@ -315,6 +332,414 @@ function LogToggle({ feed }: { feed: FeedEntry[] }) {
 }
 
 /* ================= 범위 승인 (FR-8.2) ================= */
+
+/** GT/Local 분류 패널 — 탐색된 인벤토리를 Global Template(17종 단일 GT) 기준으로 분류.
+ *  판정은 페이지 콘텐츠(제목·H1 등)를 판단 어휘와 대조하는 결정적 규칙으로 서버에서 수행. */
+type GtPanelRow = {
+  url: string;
+  pathPattern: string;
+  semanticName: string;
+  kind: 'GT' | 'LOCAL';
+  typeId: string | null;
+  typeName: string | null;
+  matched: string | null;
+  source: '규칙' | '사람 확정';
+  aiSuggestion: { typeId: string; typeName: string; confidence: 'high' | 'low'; reason: string } | null;
+};
+
+type GtDictInfo = {
+  locale: string;
+  generatedAt: string | null;
+  types: { id: string; name: string; seed: string[]; localized: string[]; learned: string[] }[];
+};
+
+function GtClassificationPanel({ siteProfileId }: { siteProfileId: string }) {
+  const [data, setData] = useState<{
+    total: number;
+    gt: number;
+    local: number;
+    aiSuggested: number;
+    confirmed: number;
+    unresolved: number;
+    byType: { key: string; count: number }[];
+    rows: GtPanelRow[];
+  } | null>(null);
+  const [catalog, setCatalog] = useState<{ id: string; name: string; tableNo: number }[]>([]);
+  const [open, setOpen] = useState(false);
+  const [review, setReview] = useState(false);
+  const [reviewAll, setReviewAll] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [aiRunning, setAiRunning] = useState(false);
+  const [aiMessage, setAiMessage] = useState('');
+  const [dictOpen, setDictOpen] = useState(false);
+  const [dictInfo, setDictInfo] = useState<GtDictInfo | null>(null);
+  const [dictGenerating, setDictGenerating] = useState(false);
+
+  const load = useCallback(() => {
+    api
+      .get<typeof data>(`/api/site-profiles/${siteProfileId}/gt-classification`)
+      .then(setData)
+      .catch(() => setData(null));
+  }, [siteProfileId]);
+  useEffect(load, [load]);
+  useEffect(() => {
+    api.get<typeof catalog>('/api/gt-catalog').then(setCatalog).catch(() => {});
+  }, []);
+
+  // 유형(pathPattern) 단위로 축약 — 분류·확정은 유형 단위로 이뤄진다
+  const templates = useMemo(() => {
+    const seen = new Map<string, GtPanelRow & { pages: number }>();
+    for (const r of data?.rows ?? []) {
+      const cur = seen.get(r.pathPattern);
+      if (cur) cur.pages++;
+      else seen.set(r.pathPattern, { ...r, pages: 1 });
+    }
+    return [...seen.values()];
+  }, [data]);
+
+  async function saveConfirmations() {
+    const decisions = Object.entries(drafts).map(([pathPattern, v]) => ({
+      pathPattern,
+      typeId: v === 'LOCAL' ? null : v,
+    }));
+    if (decisions.length === 0) return;
+    setSaving(true);
+    try {
+      const res = await api.post<{ applied: number; learned: { keyword: string; typeName: string }[] }>(
+        `/api/site-profiles/${siteProfileId}/gt-confirm`,
+        { decisions },
+      );
+      setAiMessage(
+        `확정 ${res.applied}건 저장` +
+          (res.learned.length > 0
+            ? ` · 키워드 ${res.learned.length}개 학습됨 (${res.learned
+                .map((l) => `"${l.keyword}" → ${l.typeName}`)
+                .join(', ')}) — 다음부터는 모든 프로필에서 규칙으로 분류됩니다.`
+            : ''),
+      );
+      setDrafts({});
+      load();
+    } catch (err) {
+      setAiMessage((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function clearConfirmation(pathPattern: string) {
+    try {
+      await api.post(`/api/site-profiles/${siteProfileId}/gt-confirm`, {
+        decisions: [{ pathPattern, clear: true }],
+      });
+      load();
+    } catch (err) {
+      setAiMessage((err as Error).message);
+    }
+  }
+
+  async function runAiClassify() {
+    setAiRunning(true);
+    setAiMessage('');
+    try {
+      const res = await api.post<{ suggested: number; candidates: number; message?: string }>(
+        `/api/site-profiles/${siteProfileId}/gt-ai-classify`,
+      );
+      setAiMessage(
+        res.message ?? `규칙 미분류 ${res.candidates}개 유형 중 ${res.suggested}개에 AI 제안이 추가되었습니다.`,
+      );
+      load();
+    } catch (err) {
+      setAiMessage((err as Error).message);
+    } finally {
+      setAiRunning(false);
+    }
+  }
+
+  if (!data || data.total === 0) return null;
+  return (
+    <div className="merge-proposals">
+      <div className="spread">
+        <strong>Global Template(GT) 분류</strong>
+        <span className="row">
+          <button className="btn btn-sm" onClick={runAiClassify} disabled={aiRunning || data.unresolved === 0}
+            title="규칙이 분류하지 못한 유형만 AI가 페이지 시그널(제목·CTA·폼)로 판단합니다 — 사내망 필요">
+            {aiRunning ? <span className="spinner" aria-hidden="true" /> : null}
+            {aiRunning ? ' AI 판정 중…' : `AI 보조 판정${data.unresolved ? ` (미분류 ${data.unresolved})` : ''}`}
+          </button>
+          <a className="btn" href={`/api/site-profiles/${siteProfileId}/gt-classification.xlsx`}>
+            엑셀 다운로드
+          </a>
+        </span>
+      </div>
+      <p className="muted" style={{ margin: '4px 0 8px' }}>
+        탐색된 {data.total}개 URL을 페이지 콘텐츠 기준으로 분류했습니다 — GT <strong>{data.gt}</strong>개 ·
+        Local <strong>{data.local}</strong>개
+        {(data.aiSuggested > 0 || data.confirmed > 0) && (
+          <>
+            {' '}(
+            {data.aiSuggested > 0 && <>AI 제안 {data.aiSuggested}개 — 확정 전까지 Local로 집계</>}
+            {data.aiSuggested > 0 && data.confirmed > 0 && ' · '}
+            {data.confirmed > 0 && <>사람 확정 {data.confirmed}개</>}
+            )
+          </>
+        )}.
+        판정은 페이지 제목·H1 등 콘텐츠를 판단 어휘와 대조하는 규칙으로 수행됩니다 (URL 무관).
+      </p>
+      {aiMessage && <p className="muted" style={{ margin: '0 0 8px' }}>{aiMessage}</p>}
+      <span className="row">
+        <button className="btn btn-ghost btn-sm" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          유형별 집계 {open ? '▾' : '▸'}
+        </button>
+        <button className="btn btn-ghost btn-sm" onClick={() => setReview((v) => !v)} aria-expanded={review}>
+          분류 검토·확정 {review ? '▾' : '▸'}
+        </button>
+        <button
+          className="btn btn-ghost btn-sm"
+          onClick={() => {
+            setDictOpen((v) => !v);
+            if (!dictOpen) {
+              api.get<GtDictInfo>(`/api/site-profiles/${siteProfileId}/gt-dictionary`).then(setDictInfo).catch(() => setDictInfo(null));
+            }
+          }}
+          aria-expanded={dictOpen}
+        >
+          판정 사전 {dictOpen ? '▾' : '▸'}
+        </button>
+      </span>
+      {dictOpen && (
+        <div style={{ marginTop: 8 }}>
+          <div className="spread" style={{ marginBottom: 6 }}>
+            <span className="muted" style={{ fontSize: 12 }}>
+              {dictInfo?.generatedAt
+                ? `현지어 사전 생성됨: ${new Date(dictInfo.generatedAt).toLocaleString('ko-KR')} (locale ${dictInfo.locale})`
+                : '현지어 사전이 아직 없습니다 — 영어 시드만으로 판정 중입니다. 비영어 마켓은 사전 생성을 권장합니다.'}
+            </span>
+            <button
+              className="btn btn-sm"
+              disabled={dictGenerating}
+              title="기준표의 영어 어휘를 이 프로필 언어로 AI 번역·확장합니다 (1회 생성 후 캐시 — 사내망 필요)"
+              onClick={async () => {
+                setDictGenerating(true);
+                try {
+                  const res = await api.post<{ types: number; terms: number }>(
+                    `/api/site-profiles/${siteProfileId}/gt-dictionary/generate`,
+                  );
+                  setAiMessage(`현지어 사전 생성 완료 — ${res.types}개 유형, ${res.terms}개 어휘`);
+                  api.get<GtDictInfo>(`/api/site-profiles/${siteProfileId}/gt-dictionary`).then(setDictInfo).catch(() => {});
+                  load();
+                } catch (err) {
+                  setAiMessage((err as Error).message);
+                } finally {
+                  setDictGenerating(false);
+                }
+              }}
+            >
+              {dictGenerating ? '생성 중…' : 'AI로 현지어 사전 생성'}
+            </button>
+          </div>
+          {dictInfo && (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>GT 유형</th>
+                  <th>영어 시드 (기준표)</th>
+                  <th>현지어 (AI 번역)</th>
+                  <th>학습 어휘 (사람 확정)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dictInfo.types.map((t) => (
+                  <tr key={t.id}>
+                    <td>{t.name}</td>
+                    <td className="muted" style={{ fontSize: 12 }}>{t.seed.join(', ')}</td>
+                    <td style={{ fontSize: 12 }}>{t.localized.join(', ') || '—'}</td>
+                    <td style={{ fontSize: 12 }}>{t.learned.join(', ') || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+      {review && (
+        <div style={{ marginTop: 8 }}>
+          <div className="spread" style={{ marginBottom: 6 }}>
+            <label className="row" style={{ gap: 0 }}>
+              <input type="checkbox" checked={reviewAll} onChange={(e) => setReviewAll(e.target.checked)} />
+              전체 유형 보기 (기본: AI 제안·미분류만)
+            </label>
+            <button className="btn btn-sm" onClick={saveConfirmations} disabled={saving || Object.keys(drafts).length === 0}>
+              {saving ? '저장 중…' : `변경 ${Object.keys(drafts).length}건 확정 저장`}
+            </button>
+          </div>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>페이지 유형</th>
+                <th>페이지 수</th>
+                <th>현재 분류</th>
+                <th>출처</th>
+                <th>GT 유형 지정</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {templates
+                .filter((t) => reviewAll || t.aiSuggestion || (t.kind === 'LOCAL' && t.source !== '사람 확정'))
+                .map((t) => (
+                  <tr key={t.pathPattern}>
+                    <td>
+                      {t.semanticName}
+                      <div className="mono muted" style={{ fontSize: 11 }}>{t.pathPattern}</div>
+                    </td>
+                    <td className="mono">{t.pages}</td>
+                    <td>{t.kind === 'GT' ? 'GT' : 'Local'}</td>
+                    <td>
+                      <span
+                        className="badge badge-muted"
+                        title={t.aiSuggestion ? `AI 제안: ${t.aiSuggestion.typeName} — ${t.aiSuggestion.reason}` : t.matched ?? undefined}
+                      >
+                        {t.aiSuggestion
+                          ? `AI 제안: ${t.aiSuggestion.typeName} (${t.aiSuggestion.confidence === 'high' ? '확신' : '추정'})`
+                          : t.kind === 'GT'
+                            ? t.source
+                            : t.matched
+                              ? '미분류(약한 신호)'
+                              : '미분류'}
+                      </span>
+                    </td>
+                    <td>
+                      <select
+                        className="input base-select"
+                        style={{ minWidth: 190, padding: '4px 28px 4px 8px' }}
+                        value={drafts[t.pathPattern] ?? t.aiSuggestion?.typeId ?? t.typeId ?? 'LOCAL'}
+                        onChange={(e) => setDrafts((d) => ({ ...d, [t.pathPattern]: e.target.value }))}
+                      >
+                        <option value="LOCAL">Local (GT 아님)</option>
+                        {catalog.map((c) => (
+                          <option key={c.id} value={c.id}>{c.tableNo}. {c.name}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      {t.source === '사람 확정' ? (
+                        <button className="btn btn-ghost btn-sm" onClick={() => clearConfirmation(t.pathPattern)} title="확정을 해제하고 규칙/AI 판정으로 되돌립니다">
+                          해제
+                        </button>
+                      ) : drafts[t.pathPattern] === undefined ? (
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          onClick={() =>
+                            setDrafts((d) => ({ ...d, [t.pathPattern]: t.aiSuggestion?.typeId ?? t.typeId ?? 'LOCAL' }))
+                          }
+                          title={t.aiSuggestion ? 'AI 제안대로 확정 목록에 담습니다' : '현재 분류 그대로 확정 목록에 담습니다'}
+                        >
+                          확정
+                        </button>
+                      ) : (
+                        <span className="muted" style={{ fontSize: 12 }}>저장 대기</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+          <p className="muted" style={{ margin: '6px 0 0', fontSize: 12 }}>
+            드롭다운으로 유형을 바꾸거나 "확정" 버튼으로 현재 분류를 담은 뒤 저장하면 "사람 확정"이 되어
+            규칙·AI 판정보다 우선 적용됩니다.
+          </p>
+        </div>
+      )}
+      {open && (
+        <table className="table" style={{ marginTop: 8 }}>
+          <thead>
+            <tr>
+              <th>구분</th>
+              <th>GT 유형</th>
+              <th>URL 수</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.byType
+              .sort((a, b) => b.count - a.count)
+              .map(({ key, count }) => (
+                <tr key={key}>
+                  <td>GT</td>
+                  <td>{key.slice(key.indexOf(':') + 1)}</td>
+                  <td className="mono">{count}</td>
+                </tr>
+              ))}
+            <tr>
+              <td>Local</td>
+              <td className="muted">GT 외 전체</td>
+              <td className="mono">{data.local}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+/** 구조 지문 병합 제안 — 화면 구조가 동일한 경로들을 하나의 유형으로 묶자는 제안.
+ *  저장하면 프로필 규칙(paramRules.pathMergeGroups)이 되어 다음 탐색부터 결정적으로 적용된다. */
+function MergeProposals({ run }: { run: Run }) {
+  const proposals = run.stats.structureMergeProposals ?? [];
+  const [selected, setSelected] = useState<Record<number, boolean>>({});
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  if (proposals.length === 0) return null;
+  const count = proposals.filter((_, i) => selected[i]).length;
+
+  async function save() {
+    setSaving(true);
+    setError('');
+    try {
+      await api.post(`/api/site-profiles/${run.siteProfileId}/merge-groups`, {
+        groups: proposals.filter((_, i) => selected[i]),
+      });
+      setSaved(true);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="merge-proposals">
+      <div className="spread">
+        <strong>같은 유형으로 보이는 페이지 그룹</strong>
+        {!saved && (
+          <button className="btn" onClick={save} disabled={saving || count === 0}>
+            {saving ? '저장 중…' : `선택 ${count}건을 병합 규칙으로 저장`}
+          </button>
+        )}
+      </div>
+      <p className="muted" style={{ margin: '4px 0 10px' }}>
+        화면 구조가 동일해 하나의 페이지 유형으로 보이는 경로들입니다. 저장하면 이 프로필의 규칙이 되어
+        다음 탐색부터 자동으로 묶입니다.
+      </p>
+      {saved ? (
+        <p className="muted" style={{ margin: 0 }}>저장되었습니다 — 다음 탐색부터 적용됩니다.</p>
+      ) : (
+        proposals.map((paths, i) => (
+          <label key={i} className="row merge-proposal-row">
+            <input
+              type="checkbox"
+              checked={!!selected[i]}
+              onChange={(e) => setSelected((s) => ({ ...s, [i]: e.target.checked }))}
+            />
+            <span className="mono">{paths.join('  ·  ')}</span>
+          </label>
+        ))
+      )}
+      {error && <div className="error-box">{error}</div>}
+    </div>
+  );
+}
 
 function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void }) {
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
@@ -398,6 +823,27 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
       <p className="muted" style={{ margin: '6px 0 14px' }}>
         발견된 페이지 유형 목록입니다. 검사에서 뺄 유형은 체크를 해제하세요. 이름을 클릭하면 알기 쉬운 명칭으로 바꿀 수 있어요.
       </p>
+
+      {run.stats.excludeErrorPages && (
+        <div className="merge-proposals" style={{ padding: '10px 16px' }}>
+          <strong>링크 오류 제외 모드로 탐색된 실행입니다</strong>
+          <span className="muted">
+            {' '}— HTTP 오류(4xx/5xx) 페이지 {run.stats.excludedErrorPages ?? 0}건이 목록에서 제외되었습니다.
+            QA 검사 목적이라면 이 옵션을 끄고 재탐색해 주세요 (404 검사가 필요하므로).
+          </span>
+        </div>
+      )}
+      {(run.stats.crawlFailures ?? 0) > 0 &&
+        (run.stats.crawlFailures ?? 0) >= Math.max(5, (run.stats.crawlAttempts ?? 0) * 0.1) && (
+          <div className="error-box">
+            탐색 중 페이지 로드 실패가 많았습니다 — 시도 {run.stats.crawlAttempts}회 중{' '}
+            {run.stats.crawlFailures}회 실패
+            {run.stats.sitemapSeeded !== undefined && <> (사이트맵 시드 {run.stats.sitemapSeeded}건)</>}.
+            대상 사이트의 자동화 차단(WAF)일 수 있으니, 안전장치의 요청 간 지연을 늘려 재탐색을 권장합니다.
+          </div>
+        )}
+      <GtClassificationPanel siteProfileId={run.siteProfileId} />
+      <MergeProposals run={run} />
 
       <table className="table">
         <thead>
@@ -707,17 +1153,60 @@ function VerdictGuideModal({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** 취소된 실행 — 취소 전까지 검사를 마친 페이지가 있으면 그 결과를 그대로 보여준다.
+ *  (판정 데이터는 작업 단위로 저장되므로 취소해도 사라지지 않는다) */
+function CanceledView({ run }: { run: Run }) {
+  const done = run.stats.jobsDone ?? 0;
+  if (done === 0) {
+    return (
+      <div className="card">
+        <h3>실행이 취소되었습니다</h3>
+        <p className="muted">
+          진행 중이던 검사가 중단되었습니다. <a href="#/">실행 탭</a>에서 새 QA를 시작할 수 있습니다.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <>
+      <div className="card" style={{ padding: '12px 20px' }}>
+        <strong>중간에 취소된 실행입니다</strong>
+        <span className="muted"> — 취소 전까지 검사를 마친 {done}개 페이지의 결과를 보여드립니다.</span>
+      </div>
+      <ResultsView run={run} />
+    </>
+  );
+}
+
 function ResultsView({ run }: { run: Run }) {
   const [tab, setTab] = useState<'results' | 'ai' | 'jira' | 'links'>('results');
   const [showGuide, setShowGuide] = useState(false);
+  // 취소된 실행은 완료 시점의 통계 집계가 없어 판정 분포가 비어 보인다 — 저장된 판정으로 재계산
+  const [fallbackStats, setFallbackStats] = useState<Partial<Run['stats']> | null>(null);
+  useEffect(() => {
+    if ((run.stats.total ?? 0) > 0 || run.status !== 'CANCELED') return;
+    api
+      .get<Finding[]>(`/api/runs/${run.id}/findings`)
+      .then((fs) =>
+        setFallbackStats({
+          total: fs.length,
+          pass: fs.filter((f) => f.verdict === 'PASS').length,
+          fail: fs.filter((f) => f.verdict === 'FAIL').length,
+          dataIssue: fs.filter((f) => f.verdict === 'DATA_ISSUE').length,
+          needsReview: fs.filter((f) => f.verdict === 'NEEDS_REVIEW').length,
+        }),
+      )
+      .catch(() => {});
+  }, [run.id, run.status, run.stats.total]);
+  const stats = fallbackStats ?? run.stats;
   return (
     <>
       <ErrorJobsNotice runId={run.id} />
       <DiffSummary run={run} />
       <div className="card">
-        <VerdictStrip stats={run.stats} />
+        <VerdictStrip stats={stats} />
         <div className="spread" style={{ alignItems: 'center', marginTop: 10 }}>
-          <VerdictLegend stats={run.stats} />
+          <VerdictLegend stats={stats} />
           <button className="btn btn-ghost btn-sm" onClick={() => setShowGuide(true)} title="판정 분류가 어떤 기준인지 안내">
             판정 기준 <span className="info-icon" aria-hidden="true" style={{ marginLeft: 2 }}>i</span>
           </button>
@@ -793,13 +1282,18 @@ function FindingsTable({ run }: { run: Run }) {
   const [checkFilter, setCheckFilter] = useState('');
   const [selected, setSelected] = useState<FindingRow | null>(null);
   const [showPass, setShowPass] = useState(false);
+  // 투트랙: 규칙 기반 검사 / 프로덕트 가이드 검사 — 집계 기준도 각각 분리
+  const [track, setTrack] = useState<'rule' | 'guide'>('rule');
+  const guideFindings = useMemo(() => findings.filter((f) => f.level === 'AI_GUIDE'), [findings]);
+  const ruleFindings = useMemo(() => findings.filter((f) => f.level !== 'AI_GUIDE'), [findings]);
 
   useEffect(() => {
     api.get<FindingRow[]>(`/api/runs/${run.id}/findings`).then(setFindings);
   }, [run.id]);
 
-  // 검사 항목 계열: 'chrome.link:<주소>'처럼 뒤에 개별 값이 붙는 항목은 접두어로 묶는다
-  const checkFamilyOf = (checkId: string) => checkId.split(':')[0];
+  // 검사 항목 계열: 'chrome.link:<주소>'처럼 뒤에 개별 값이 붙는 항목은 접두어로 묶는다.
+  // AI 가이드 검사는 'guide.<조항>' 형태라 조항과 무관하게 'guide' 하나로 묶는다.
+  const checkFamilyOf = (checkId: string) => (checkId.startsWith('guide.') ? 'guide' : checkId.split(':')[0]);
 
   // 검사 항목 필터 표시용 한국어 라벨 (미등록 항목 — 사용자 정의 검사 등 — 은 원래 이름 그대로)
   const CHECK_FAMILY_LABEL: Record<string, string> = {
@@ -830,10 +1324,13 @@ function FindingsTable({ run }: { run: Run }) {
     'chrome.links': '공통 영역 링크 요약',
     'chrome.link': '공통 영역 링크',
     'data.signature': '데이터 부족 시그니처',
+    guide: '프로덕트 가이드',
   };
 
   /** checkId → 한국어 표시명. 'overlay.image.loaded:버튼명'처럼 뒤에 붙는 값은 함께 표시 (URL은 생략) */
   const checkLabelOf = (checkId: string) => {
+    if (checkId === 'guide.judge') return '프로덕트 가이드 판정 실패';
+    if (checkId.startsWith('guide.')) return `프로덕트 가이드 조항 ${checkId.slice('guide.'.length)}`;
     const idx = checkId.indexOf(':');
     const fam = idx === -1 ? checkId : checkId.slice(0, idx);
     const suffix = idx === -1 ? '' : checkId.slice(idx + 1);
@@ -843,7 +1340,7 @@ function FindingsTable({ run }: { run: Run }) {
   };
 
   const filtered = useMemo(() => {
-    return findings
+    return ruleFindings
       .filter((f) => (showPass ? true : f.verdict !== 'PASS'))
       .filter((f) => !verdictFilter || f.verdict === verdictFilter)
       .filter((f) => !levelFilter || f.level === levelFilter)
@@ -853,17 +1350,17 @@ function FindingsTable({ run }: { run: Run }) {
         const order = { FAIL: 0, DATA_ISSUE: 1, NEEDS_REVIEW: 2, PASS: 3 };
         return (order[a.verdict] ?? 9) - (order[b.verdict] ?? 9);
       });
-  }, [findings, verdictFilter, levelFilter, diffFilter, checkFilter, showPass]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ruleFindings, verdictFilter, levelFilter, diffFilter, checkFilter, showPass]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 검사 항목 필터 선택지 — 다른 필터(정상 포함 여부 등)와 무관하게 이 실행에 존재하는 계열 전부
   const checkOptions = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const f of findings) {
+    for (const f of ruleFindings) {
       const fam = checkFamilyOf(f.checkId);
       counts.set(fam, (counts.get(fam) ?? 0) + 1);
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  }, [findings]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ruleFindings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 템플릿(시맨틱 명칭)별 그룹 요약 + 실제 검사한 페이지 URL 목록
   const byTemplate = useMemo(() => {
@@ -871,7 +1368,7 @@ function FindingsTable({ run }: { run: Run }) {
       string,
       { name: string; fail: number; data: number; review: number; pass: number; urls: Set<string> }
     >();
-    for (const f of findings) {
+    for (const f of ruleFindings) {
       const key = f.page?.semanticName ?? '(알 수 없음)';
       if (!map.has(key)) map.set(key, { name: key, fail: 0, data: 0, review: 0, pass: 0, urls: new Set() });
       const g = map.get(key)!;
@@ -884,7 +1381,7 @@ function FindingsTable({ run }: { run: Run }) {
     return [...map.values()]
       .map((g) => ({ ...g, urls: [...g.urls].sort() }))
       .sort((a, b) => b.fail - a.fail);
-  }, [findings]);
+  }, [ruleFindings]);
 
   // 페이지 유형별 아코디언 (검사한 URL 목록 펼침)
   const [expandedGroup, setExpandedGroup] = useState<Record<string, boolean>>({});
@@ -968,6 +1465,31 @@ function FindingsTable({ run }: { run: Run }) {
       </div>
 
       <div className="card">
+        {guideFindings.length > 0 && (
+          <div className="row" style={{ gap: 6, marginBottom: 12 }} role="tablist">
+            <button
+              role="tab"
+              aria-selected={track === 'rule'}
+              className={`tab ${track === 'rule' ? 'active' : ''}`}
+              onClick={() => setTrack('rule')}
+            >
+              규칙 기반 검사 ({ruleFindings.filter((f) => f.verdict !== 'PASS').length})
+            </button>
+            <button
+              role="tab"
+              aria-selected={track === 'guide'}
+              className={`tab ${track === 'guide' ? 'active' : ''}`}
+              onClick={() => setTrack('guide')}
+            >
+              프로덕트 가이드 검사 ({guideFindings.filter((f) => f.verdict !== 'PASS').length})
+            </button>
+          </div>
+        )}
+
+        {track === 'guide' && guideFindings.length > 0 ? (
+          <GuideResultTable findings={guideFindings} onSelect={setSelected} tokens={run.stats.guideTokens} />
+        ) : (
+          <>
         <div className="spread" style={{ marginBottom: 12 }}>
           <h3 style={{ marginBottom: 0 }}>상세 결과 ({filtered.length}건)</h3>
           <div className="row">
@@ -1046,6 +1568,8 @@ function FindingsTable({ run }: { run: Run }) {
             </tbody>
           </table>
         )}
+          </>
+        )}
       </div>
 
       {selected && (
@@ -1070,6 +1594,19 @@ function explainFinding(f: FindingRow): string {
   const d = f.detail as Record<string, unknown>;
   const id = f.checkId;
   const pass = f.verdict === 'PASS';
+
+  if (id === 'guide.judge') return String(d.note ?? '프로덕트 가이드 판정에 실패해 수동 확인이 필요합니다.');
+  if (id.startsWith('guide.')) {
+    const head = pass
+      ? '프로덕트 가이드 기준을 준수합니다.'
+      : f.verdict === 'FAIL'
+        ? '프로덕트 가이드 위반 소지가 있습니다 (AI 판정 — 스크린샷으로 확인 후 조치하세요).'
+        : 'AI가 화면만으로 확신하지 못한 항목입니다 — 직접 확인이 필요합니다.';
+    const body = [d.check && `검사 내용: ${d.check}`, d.evidence && `화면 근거: ${d.evidence}`, d.guideSources && `가이드 출처: ${d.guideSources}`]
+      .filter(Boolean)
+      .join(' · ');
+    return body ? `${head} ${body}` : head;
+  }
 
   if (id === 'http.reachable')
     return '페이지에 접속하지 못했습니다. 서버가 응답하지 않거나 네트워크 오류가 발생해, 이 페이지의 나머지 검사를 진행할 수 없었습니다.';
@@ -1215,60 +1752,70 @@ function explainFinding(f: FindingRow): string {
 
 /**
  * 증적 스크린샷 뷰어 — 문제 요소의 좌표(evidenceRect)가 기록된 경우
- * 전체 스크린샷 위에 해당 위치를 빨간 박스로 하이라이트하고, 열리면 그 위치로 자동 스크롤한다.
- * (스크린샷은 뷰포트 1440px 기준 전체 페이지 캡처 — 표시 배율에 맞춰 % 좌표로 환산)
+ * 하이라이트(빨간 박스·주변 어둡게)를 캔버스로 이미지 픽셀에 직접 합성한다.
+ * → 사용자가 이미지를 복사/저장해도 하이라이트가 함께 포함된다.
  */
 function EvidenceScreenshot({ findingId, rects }: { findingId: string; rects: { x: number; y: number; width: number; height: number }[] }) {
   const src = `/api/findings/${findingId}/screenshot`;
-  const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
-  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [composited, setComposited] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const rectsKey = JSON.stringify(rects); // 렌더마다 새 배열이라 내용 기준으로 비교
 
   useEffect(() => {
-    if (dims && boxRef.current) {
-      boxRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
-  }, [dims]);
+    if (rects.length === 0) return;
+    let alive = true;
+    const img = new Image();
+    img.onload = () => {
+      if (!alive) return;
+      try {
+        const PAD = 8; // 요소 주변 살짝 여유
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('canvas unsupported');
+        ctx.drawImage(img, 0, 0);
+        const boxes = rects.map((r) => {
+          const x = Math.max(0, r.x - PAD);
+          const y = Math.max(0, r.y - PAD);
+          return { x, y, w: Math.min(r.width + PAD * 2, canvas.width - x), h: Math.min(r.height + PAD * 2, canvas.height - y) };
+        });
+        // 박스가 1개일 때만 주변을 어둡게 하고 박스 안은 원본대로 복원
+        if (boxes.length === 1) {
+          ctx.fillStyle = 'rgba(23, 26, 33, 0.14)';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          const b = boxes[0];
+          ctx.drawImage(img, b.x, b.y, b.w, b.h, b.x, b.y, b.w, b.h);
+        }
+        for (const b of boxes) {
+          ctx.strokeStyle = 'rgba(201, 42, 42, 0.3)'; // 글로우 링
+          ctx.lineWidth = 8;
+          ctx.strokeRect(b.x - 5.5, b.y - 5.5, b.w + 11, b.h + 11);
+          ctx.strokeStyle = '#c92a2a'; // 본 테두리
+          ctx.lineWidth = 3;
+          ctx.strokeRect(b.x, b.y, b.w, b.h);
+        }
+        setComposited(canvas.toDataURL('image/png'));
+      } catch {
+        setFailed(true);
+      }
+    };
+    img.onerror = () => setFailed(true);
+    img.src = src;
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src, rectsKey]);
 
-  if (rects.length === 0) return <img src={src} alt="검사 시점 전체 페이지 스크린샷" />;
+  if (rects.length === 0 || failed) return <img src={src} alt="검사 시점 전체 페이지 스크린샷" style={{ width: '100%', display: 'block', borderRadius: 8 }} />;
 
-  const PAD = 8; // 요소 주변 살짝 여유
-  const single = rects.length === 1;
   return (
-    <div style={{ position: 'relative', overflow: 'hidden', borderRadius: 8 }}>
-      <img
-        src={src}
-        alt={`검사 시점 스크린샷 (문제 위치 ${rects.length}곳 표시)`}
-        style={{ width: '100%', display: 'block' }}
-        onLoad={(e) => setDims({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-      />
-      {dims &&
-        rects.map((rect, i) => {
-          const x = Math.max(0, rect.x - PAD);
-          const y = Math.max(0, rect.y - PAD);
-          const w = rect.width + PAD * 2;
-          const h = rect.height + PAD * 2;
-          return (
-            <div
-              key={i}
-              ref={i === 0 ? boxRef : undefined}
-              style={{
-                position: 'absolute',
-                left: `${(x / dims.w) * 100}%`,
-                top: `${(y / dims.h) * 100}%`,
-                width: `${(Math.min(w, dims.w - x) / dims.w) * 100}%`,
-                height: `${(Math.min(h, dims.h - y) / dims.h) * 100}%`,
-                border: '3px solid var(--fail)',
-                borderRadius: 4,
-                // 박스가 1개일 때만 주변 어둡게 (여러 개면 서로 가려서 테두리+글로우만)
-                boxShadow: single
-                  ? '0 0 0 4px rgba(201, 42, 42, 0.25), 0 0 0 9999px rgba(23, 26, 33, 0.14)'
-                  : '0 0 0 4px rgba(201, 42, 42, 0.3)',
-                pointerEvents: 'none',
-              }}
-            />
-          );
-        })}
-    </div>
+    <img
+      src={composited ?? src}
+      alt={`검사 시점 스크린샷 (문제 위치 ${rects.length}곳 하이라이트 포함)`}
+      style={{ width: '100%', display: 'block', borderRadius: 8 }}
+    />
   );
 }
 
@@ -1403,6 +1950,96 @@ function WebVitalsBreakdown({ detail }: { detail: Record<string, unknown> }) {
   );
 }
 
+/** 프로덕트 가이드 검사 전용 결과 테이블 — 규칙 기반 검사와 다른 제목행을 쓴다
+ *  (조항·검사 내용·가이드 문서 중심, 레벨/변화분 개념 없음) */
+function GuideResultTable({
+  findings,
+  onSelect,
+  tokens,
+}: {
+  findings: FindingRow[];
+  onSelect: (f: FindingRow) => void;
+  tokens?: { inputTokens: number; outputTokens: number; calls: number };
+}) {
+  const [verdict, setVerdict] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const rows = findings
+    .filter((f) => (showPass ? true : f.verdict !== 'PASS'))
+    .filter((f) => !verdict || f.verdict === verdict)
+    .sort((a, b) => {
+      const order: Record<string, number> = { FAIL: 0, NEEDS_REVIEW: 1, PASS: 2 };
+      return (order[a.verdict] ?? 9) - (order[b.verdict] ?? 9);
+    });
+  const clauseOf = (checkId: string) => (checkId === 'guide.judge' ? '판정 실패' : checkId.replace(/^guide\./, ''));
+  return (
+    <>
+      <div className="spread" style={{ marginBottom: 12 }}>
+        <h3 style={{ marginBottom: 0 }}>
+          프로덕트 가이드 검사 결과 ({rows.length}건)
+          {tokens && (
+            <span className="muted" style={{ fontSize: 12, fontWeight: 400, marginLeft: 10 }}>
+              H-Chat 토큰 입력 {tokens.inputTokens.toLocaleString()} · 출력 {tokens.outputTokens.toLocaleString()} ({tokens.calls}회 판정)
+            </span>
+          )}
+        </h3>
+        <div className="row">
+          <select className="input" style={{ width: 130 }} value={verdict} onChange={(e) => setVerdict(e.target.value)} aria-label="판정 필터">
+            <option value="">판정 전체</option>
+            <option value="FAIL">가이드 위반</option>
+            <option value="NEEDS_REVIEW">확인 필요</option>
+            <option value="PASS">준수</option>
+          </select>
+          <label className="row" style={{ gap: 5, fontSize: 13 }}>
+            <input type="checkbox" checked={showPass} onChange={(e) => setShowPass(e.target.checked)} /> 준수 포함
+          </label>
+        </div>
+      </div>
+      {rows.length === 0 ? (
+        <div className="empty">표시할 결과가 없습니다. {!showPass && '전부 준수였다면 "준수 포함"을 켜 보세요.'}</div>
+      ) : (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>판정</th>
+              <th>가이드 문서</th>
+              <th>조항</th>
+              <th>검사 내용</th>
+              <th>페이지</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((f) => {
+              const d = f.detail as Record<string, unknown>;
+              return (
+                <tr key={f.id} className="clickable" onClick={() => onSelect(f)}>
+                  <td>
+                    {f.verdict === 'FAIL' ? <span className="badge badge-fail">가이드 위반</span> : <VerdictBadge verdict={f.verdict} />}
+                  </td>
+                  <td style={{ maxWidth: 220 }}>
+                    {typeof d.guideUrl === 'string' ? (
+                      <a href={d.guideUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+                        {String(d.guideTitle ?? '가이드 열기')}
+                      </a>
+                    ) : (
+                      <span>{String(d.guideTitle ?? '-')}</span>
+                    )}
+                  </td>
+                  <td className="mono">{clauseOf(f.checkId)}</td>
+                  <td style={{ maxWidth: 380, whiteSpace: 'pre-wrap' }}>{String(d.check ?? d.note ?? '')}</td>
+                  <td>
+                    <div>{f.page?.semanticName}</div>
+                    <div className="mono" style={{ fontSize: 11 }}>{f.page?.url ? <ExtLink url={f.page.url} /> : null}</div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
 function FindingModal({
   finding,
   timing,
@@ -1423,7 +2060,8 @@ function FindingModal({
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="spread">
           <h3>
-            <span className="badge-level">{finding.level}</span> <span className="mono">{finding.checkId}</span>{' '}
+            <span className="badge-level">{finding.level === 'AI_GUIDE' ? '프로덕트 가이드' : finding.level}</span>{' '}
+            <span className="mono">{finding.level === 'AI_GUIDE' ? `조항 ${finding.checkId.replace(/^guide\./, '')}` : finding.checkId}</span>{' '}
             <VerdictBadge verdict={finding.verdict} />
           </h3>
           <button className="btn btn-ghost btn-sm" onClick={onClose}>닫기</button>
@@ -1447,7 +2085,50 @@ function FindingModal({
             대상 링크: <ExtLink url={finding.detail.targetUrl} style={{ fontSize: 12 }} />
           </p>
         )}
-        <div className={`finding-summary verdict-${finding.verdict.toLowerCase()}`}>{explainFinding(finding)}</div>
+        {finding.level === 'AI_GUIDE' ? (
+          <div className={`finding-summary verdict-${finding.verdict.toLowerCase()}`} style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
+            {(() => {
+              const d = finding.detail as Record<string, unknown>;
+              const head =
+                finding.verdict === 'PASS'
+                  ? '프로덕트 가이드 기준을 준수합니다.'
+                  : finding.verdict === 'FAIL'
+                    ? '프로덕트 가이드 위반 소지가 있습니다 — 스크린샷으로 확인 후 조치하세요. (AI 판정)'
+                    : 'AI가 화면만으로 확신하지 못한 항목입니다 — 직접 확인이 필요합니다.';
+              return (
+                <>
+                  <div style={{ fontWeight: 600, marginBottom: 6 }}>{head}</div>
+                  {typeof d.check === 'string' && d.check && (
+                    <div style={{ marginBottom: 6 }}>
+                      <span className="muted">검사 내용</span>
+                      {'\n'}{d.check}
+                    </div>
+                  )}
+                  {typeof d.evidence === 'string' && d.evidence && (
+                    <div style={{ marginBottom: 6 }}>
+                      <span className="muted">화면 근거</span>
+                      {'\n'}{d.evidence}
+                    </div>
+                  )}
+                  {typeof d.note === 'string' && d.note && <div style={{ marginBottom: 6 }}>{d.note}</div>}
+                  {typeof d.guideTitle === 'string' && (
+                    <div>
+                      <span className="muted">가이드 출처</span>
+                      {'\n'}
+                      {typeof d.guideUrl === 'string' ? (
+                        <a href={d.guideUrl} target="_blank" rel="noreferrer">{d.guideTitle} ↗</a>
+                      ) : (
+                        d.guideTitle
+                      )}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+        ) : (
+          <div className={`finding-summary verdict-${finding.verdict.toLowerCase()}`}>{explainFinding(finding)}</div>
+        )}
         {finding.checkId === 'http.responseTime' && typeof finding.detail.responseTimeMs === 'number' && (
           <TimingComparison
             ms={finding.detail.responseTimeMs as number}
@@ -1467,15 +2148,6 @@ function FindingModal({
           />
         )}
         {finding.checkId === 'page.webVitals' && <WebVitalsBreakdown detail={finding.detail} />}
-        <div className="section-label">상세 정보</div>
-        <pre>{JSON.stringify(finding.detail, null, 2)}</pre>
-        {finding.traceKey && (
-          <p style={{ margin: '10px 0' }}>
-            <a href={`/api/findings/${finding.id}/trace`} download>
-              Playwright Trace 다운로드 (trace.playwright.dev 에서 열기)
-            </a>
-          </p>
-        )}
         {finding.screenshotKey && (
           <>
             {(() => {
@@ -1495,6 +2167,15 @@ function FindingModal({
               );
             })()}
           </>
+        )}
+        <div className="section-label" style={{ marginTop: 14 }}>상세 정보</div>
+        <pre>{JSON.stringify(finding.detail, null, 2)}</pre>
+        {finding.traceKey && (
+          <p style={{ margin: '10px 0' }}>
+            <a href={`/api/findings/${finding.id}/trace`} download>
+              Playwright Trace 다운로드 (trace.playwright.dev 에서 열기)
+            </a>
+          </p>
         )}
       </div>
     </div>
