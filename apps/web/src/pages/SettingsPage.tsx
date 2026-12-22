@@ -96,11 +96,14 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
     // AI 가이드 바인딩 — 편집용 평탄화 (appliesTo는 줄 단위, 소스는 종류+값 쌍)
     guideBindings: (profile.guideBindings ?? []).map((b) => ({
       label: b.label,
+      scope: (b.scope === 'header' ? 'interactive' : b.scope ?? 'both') as 'page' | 'interactive' | 'both',
       appliesTo: b.appliesTo.join('\n'),
       sources: b.sources.map((s) =>
-        s.confluencePageId
-          ? { kind: 'confluence' as const, value: s.confluencePageId, includeChildren: !!s.includeChildren }
-          : { kind: 'file' as const, value: s.file ?? '', includeChildren: false },
+        s.confluenceFolderId
+          ? { kind: 'confluence' as const, value: `folder:${s.confluenceFolderId}`, includeChildren: false }
+          : s.confluencePageId
+            ? { kind: 'confluence' as const, value: s.confluencePageId, includeChildren: !!s.includeChildren }
+            : { kind: 'file' as const, value: s.file ?? '', includeChildren: false },
       ),
     })),
   });
@@ -124,7 +127,7 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
     setError('');
     for (const key of capKeys) {
       if (form[key].trim() === '' || Number.isNaN(Number(form[key]))) {
-        setError('안전장치 값이 비어 있거나 숫자가 아닙니다 — 확인 후 다시 저장해 주세요.');
+        setError('안전장치 값이 비어 있거나 숫자가 아닙니다 - 확인 후 다시 저장해 주세요.');
         return;
       }
     }
@@ -135,6 +138,11 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
       const m = t.match(/\/pages\/(\d+)/);
       return m ? m[1] : null;
     };
+    // 폴더 URL(.../folder/123) 또는 folder:123 → 폴더 단위 연결
+    const folderIdOf = (v: string): string | null => {
+      const m = v.trim().match(/\/folder\/(\d+)|^folder:(\d+)$/);
+      return m ? m[1] ?? m[2] : null;
+    };
     const guideBindings = [];
     for (const b of form.guideBindings) {
       const appliesTo = lines(b.appliesTo);
@@ -142,9 +150,14 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
       for (const s of b.sources) {
         if (!s.value.trim()) continue;
         if (s.kind === 'confluence') {
+          const folderId = folderIdOf(s.value);
+          if (folderId) {
+            sources.push({ confluenceFolderId: folderId });
+            continue;
+          }
           const id = pageIdOf(s.value);
           if (!id) {
-            setError(`가이드 '${b.label || '(이름 없음)'}'의 Confluence 입력을 인식할 수 없습니다 — 페이지 URL 또는 숫자 ID를 넣어주세요: "${s.value.slice(0, 50)}"`);
+            setError(`가이드 '${b.label || '(이름 없음)'}'의 Confluence 입력을 인식할 수 없습니다 - 페이지 또는 폴더 URL, 숫자 ID를 넣어주세요: "${s.value.slice(0, 50)}"`);
             return;
           }
           sources.push({ confluencePageId: id, ...(s.includeChildren ? { includeChildren: true } : {}) });
@@ -157,7 +170,7 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
         setError(`가이드 '${b.label || '(이름 없음)'}'에 적용 경로 패턴과 가이드 문서가 각각 1개 이상 필요합니다.`);
         return;
       }
-      guideBindings.push({ label: b.label.trim() || '가이드', appliesTo, sources });
+      guideBindings.push({ label: b.label.trim() || '가이드', appliesTo, sources, scope: b.scope });
     }
     try {
       await api.patch(`/api/site-profiles/${profile.id}`, {
@@ -194,7 +207,7 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
 
   return (
     <div className="card">
-      <h3>프로필 상세 — {profile.name}</h3>
+      <h3>프로필 상세 - {profile.name}</h3>
       <div className="profile-grid">
         <div>
           <div className="section-label">기본 정보</div>
@@ -290,6 +303,23 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
                     placeholder={'/it/it'}
                   />
                 </div>
+                <div className="field">
+                  <label>
+                    검사 방식
+                    <InfoTip text="이 가이드를 어떤 방식으로 검사할지 고릅니다. '화면 그대로 검사'는 페이지를 연 상태의 전체 화면으로 판정합니다(본문 컴포넌트 가이드). '펼쳐서 검사'는 호버·클릭해야 보이는 요소를 하나씩 열어 그 화면으로 판정합니다(헤더·푸터 같은 공통 영역 가이드, 실행당 1회). 헤더인지 푸터인지는 가이드 이름과 문서 제목에서 자동으로 구분합니다. 판정은 가이드 문서 1건당 AI 호출 1회이므로 맞는 방식 하나만 고르는 것이 좋습니다." />
+                  </label>
+                  <select
+                    className="input"
+                    style={{ width: 330 }}
+                    value={b.scope}
+                    onChange={(e) => setB({ scope: e.target.value as 'page' | 'interactive' | 'both' })}
+                    aria-label="가이드 검사 방식"
+                  >
+                    <option value="page">화면 그대로 검사 (페이지 본문)</option>
+                    <option value="interactive">펼쳐서 검사 (헤더·푸터 등 호버·클릭 영역)</option>
+                    <option value="both">둘 다</option>
+                  </select>
+                </div>
                 <label style={{ fontSize: 12, color: 'var(--text-dim, #6b7280)' }}>가이드 문서</label>
                 {b.sources.map((s, k) => (
                   <div className="row" key={k} style={{ marginTop: 4 }}>
@@ -308,13 +338,19 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
                     <input
                       className="input mono"
                       style={{ flex: 1 }}
-                      placeholder={s.kind === 'confluence' ? '페이지 URL 또는 ID 붙여넣기' : 'storage/guides/ 안의 파일명 (예: guide-home.md)'}
+                      placeholder={s.kind === 'confluence' ? '페이지 또는 폴더 URL 붙여넣기 (페이지는 숫자 ID도 가능)' : 'storage/guides/ 안의 파일명 (예: guide-home.md)'}
                       value={s.value}
                       onChange={(e) =>
                         setB({ sources: b.sources.map((x, m) => (m === k ? { ...x, value: e.target.value } : x)) })
                       }
                     />
-                    {s.kind === 'confluence' && (
+                    {s.kind === 'confluence' && /\/folder\/\d+|^folder:\d+$/.test(s.value.trim()) && (
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, whiteSpace: 'nowrap' }}>
+                        폴더 안 문서 전체
+                        <InfoTip text="Confluence 폴더를 연결했습니다. 폴더 안의 페이지를 모두 가이드로 불러오며, 폴더에 문서가 추가되면 다음 검사부터 자동 반영됩니다." />
+                      </span>
+                    )}
+                    {s.kind === 'confluence' && !/\/folder\/\d+|^folder:\d+$/.test(s.value.trim()) && (
                       <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, whiteSpace: 'nowrap' }}>
                         <input
                           type="checkbox"
@@ -351,7 +387,7 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
             onClick={() =>
               set('guideBindings', [
                 ...form.guideBindings,
-                { label: '', appliesTo: '', sources: [{ kind: 'confluence' as const, value: '', includeChildren: false }] },
+                { label: '', scope: 'both' as const, appliesTo: '', sources: [{ kind: 'confluence' as const, value: '', includeChildren: false }] },
               ])
             }
           >
@@ -675,7 +711,7 @@ function ScenarioBuilder({
       applyDraft(result.scenarios);
       setAiNote(
         result.contextUrl
-          ? `초안이 채워졌습니다 — 실제 페이지(${result.contextUrl})의 화면 문구를 참고해 생성했습니다. 검토 후 저장하세요.`
+          ? `초안이 채워졌습니다 - 실제 페이지(${result.contextUrl})의 화면 문구를 참고해 생성했습니다. 검토 후 저장하세요.`
           : '초안이 채워졌습니다 (페이지 관찰 없이 요청 문장 기반). 화면 문구와 일치하는지 확인 후 저장하세요.',
       );
     } catch (err) {
@@ -779,7 +815,7 @@ function ScenarioBuilder({
   return (
     <div style={{ marginTop: 14, border: '1px solid var(--line)', borderRadius: 8, padding: 16 }}>
       <div className="spread" style={{ marginBottom: 10 }}>
-        <strong>{template.semanticName} — 검사 정의</strong>
+        <strong>{template.semanticName} - 검사 정의</strong>
         <button className="btn btn-ghost btn-sm" onClick={() => {
           if (!jsonMode) setJsonDraft(JSON.stringify(buildScenarios(), null, 2));
           setJsonMode(!jsonMode);
@@ -846,7 +882,7 @@ function ScenarioBuilder({
 
           <div className="section-label">
             콘텐츠 규칙 (L3 · EXTENDED 이상)
-            <InfoTip text="화면 요소의 '내용'을 검사합니다 — 가격이 정해진 통화 형식인지, 내용이 비어 있지 않은지. 대상은 화면 문구 또는 셀렉터로 지정합니다." />
+            <InfoTip text="화면 요소의 '내용'을 검사합니다 - 가격이 정해진 통화 형식인지, 내용이 비어 있지 않은지. 대상은 화면 문구 또는 셀렉터로 지정합니다." />
           </div>
           {l3.map((row, i) => (
             <div className="row" key={i} style={rowStyle}>

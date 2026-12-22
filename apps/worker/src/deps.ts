@@ -39,6 +39,7 @@ export interface WorkerRepo {
   getInstance(id: string): PageInstance | null;
   deactivateAllInstances(templateId: string): number;
   updateInstanceFingerprint(id: string, fingerprint: string): void;
+  updateInstanceFeatures(id: string, features: string[]): void;
   getRun(id: string): Run | null;
   updateRun(
     id: string,

@@ -95,7 +95,7 @@ export function buildGtWorkbook(profile: SiteProfile, rows: GtRow[]): ExcelJS.Wo
   header.height = 20;
 
   const summaryRows: [string, number, string, string | undefined][] = [
-    ['GT', gt, '내부 기준 17종 Global Template — 페이지 콘텐츠(제목·H1 등) 기반 판정', C.gt],
+    ['GT', gt, '내부 기준 17종 Global Template - 페이지 콘텐츠(제목·H1 등) 기반 판정', C.gt],
     ['Local', local, 'GT에 해당하지 않는 마켓 자체 운영 페이지 전체', undefined],
   ];
   let r = 7;
@@ -185,8 +185,8 @@ export function buildGtWorkbook(profile: SiteProfile, rows: GtRow[]): ExcelJS.Wo
 
   // 범례
   const legend: [string, string, string | undefined][] = [
-    ['GT', '내부 기준 17종 Global Template — 콘텐츠 매칭 또는 사람 확정으로 판정', C.gt],
-    ['AI 제안 (미확정)', '규칙 미분류 페이지에 대한 AI 추정 — 분류는 Local로 유지되며, 사람이 확정해야 GT로 반영', C.aiTint],
+    ['GT', '내부 기준 17종 Global Template - 콘텐츠 매칭 또는 사람 확정으로 판정', C.gt],
+    ['AI 제안 (미확정)', '규칙 미분류 페이지에 대한 AI 추정 - 분류는 Local로 유지되며, 사람이 확정해야 GT로 반영', C.aiTint],
     ['Local', 'GT 유형에 해당하지 않는 마켓 자체 운영 페이지', undefined],
   ];
   let lr = 5;
@@ -219,7 +219,7 @@ export function buildGtWorkbook(profile: SiteProfile, rows: GtRow[]): ExcelJS.Wo
     const row = cr.getRow(tr++);
     row.getCell(2).value = def.tableNo;
     row.getCell(3).value = def.name;
-    row.getCell(4).value = def.id === 'home' ? '기준 주소(사이트 홈) 그 자체 — 구조 판정' : vocabExamples(def.vocabulary);
+    row.getCell(4).value = def.id === 'home' ? '기준 주소(사이트 홈) 그 자체 - 구조 판정' : vocabExamples(def.vocabulary);
     row.getCell(5).value = def.remarks ?? '';
     for (let c = 2; c <= 5; c++) {
       const cell = row.getCell(c);
@@ -233,10 +233,10 @@ export function buildGtWorkbook(profile: SiteProfile, rows: GtRow[]): ExcelJS.Wo
   // 매칭 규칙 각주
   tr += 1;
   const notes = [
-    '· 판단 어휘는 내부 기준표의 유형명과 비고에서만 나오며, 프로필 언어별로 AI가 번역·확장한 현지어 사전이 추가로 적용됩니다 (사전은 1회 생성 후 캐시 — 판정 자체는 항상 결정적 규칙).',
-    '· 위치별 가중치: 제목/H1(5) > 빵부스러기(3) > 소제목(2) > 본문 CTA(1). 합산 5점 이상이면 GT로 판정합니다 — 페이지가 스스로를 그 유형이라 부르는 것이 가장 강한 증거입니다.',
+    '· 판단 어휘는 내부 기준표의 유형명과 비고에서만 나오며, 프로필 언어별로 AI가 번역·확장한 현지어 사전이 추가로 적용됩니다 (사전은 1회 생성 후 캐시 - 판정 자체는 항상 결정적 규칙).',
+    '· 위치별 가중치: 제목/H1(5) > 빵부스러기(3) > 소제목(2) > 본문 CTA(1). 합산 5점 이상이면 GT로 판정합니다 - 페이지가 스스로를 그 유형이라 부르는 것이 가장 강한 증거입니다.',
     '· 공통 영역(헤더·GNB·푸터)의 텍스트는 수집 단계에서 배제되어 오판을 막습니다. 콘텐츠를 읽을 수 없는 페이지(빈 문서)는 미분류 Local로 남습니다.',
-    '· 규칙이 분류하지 못한 페이지의 AI 제안은 "AI 제안 (미확정)" 열에만 표시됩니다 — 분류 수치에 합산되지 않으며, 검토 화면에서 사람이 확정해야 GT로 반영됩니다.',
+    '· 규칙이 분류하지 못한 페이지의 AI 제안은 "AI 제안 (미확정)" 열에만 표시됩니다 - 분류 수치에 합산되지 않으며, 검토 화면에서 사람이 확정해야 GT로 반영됩니다.',
   ];
   for (const note of notes) {
     cr.getCell(`B${tr}`).value = note;

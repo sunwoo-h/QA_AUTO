@@ -25,6 +25,11 @@ export type LinkCategory = 'ONEWEB_IN_SCOPE' | 'ONEWEB_OUT_SCOPE' | 'LEGACY' | '
 
 export type SamplingStrategy = 'ALL' | 'SAMPLE_N';
 
+/** 프로덕트 가이드(AI) 검사를 그 유형의 어느 페이지에 적용할지.
+ *  REPRESENTATIVE(기본): 유형에 나타나는 모든 화면 요소를 한 번씩 포함하는 최소한의 대표 페이지만 검사
+ *  ALL: 검사 대상 페이지 전부.  규칙 기반 검사(L0~L4)에는 영향을 주지 않는다 - 그쪽은 samplingStrategy를 따른다. */
+export type GuideSampling = 'REPRESENTATIVE' | 'ALL';
+
 /** 범위 → 실행 레벨 매핑 (FR-4.1) */
 export const SCOPE_LEVELS: Record<ScopeLevel, CheckLevel[]> = {
   QUICK: ['L0', 'L1'],
@@ -92,8 +97,17 @@ export interface GuideBinding {
   appliesTo: string[];
   /** 가이드 원문 소스 — Confluence 페이지 ID(REST, 토큰 필요) 또는 로컬 파일명(storage/guides/).
    *  includeChildren이 true면 해당 Confluence 페이지의 직계 하위 페이지도 함께 로드한다
-   *  (깊이 1단계 — 가이드에 하위 문서가 추가되면 다음 실행부터 자동 반영). */
-  sources: { confluencePageId?: string; includeChildren?: boolean; file?: string; title?: string }[];
+   *  (깊이 1단계 — 가이드에 하위 문서가 추가되면 다음 실행부터 자동 반영).
+   *  confluenceFolderId는 Confluence 폴더 ID - 그 폴더 안의 페이지를 모두 로드한다 (폴더 자체는 본문이 없다).
+   *  한 프로덕트 가이드가 페이지별 폴더로 나뉘어 있을 때(예: Configurator의 Model List / Build Yours) 폴더 단위로 연결하는 데 쓴다. */
+  sources: { confluencePageId?: string; includeChildren?: boolean; confluenceFolderId?: string; file?: string; title?: string }[];
+  /** 이 가이드를 어떤 방식으로 검사할지.
+   *  page: 화면 그대로 검사 — 페이지를 연 상태의 전체 화면으로 판정 (본문 컴포넌트 가이드)
+   *  interactive: 펼쳐서 검사 — 호버·클릭해야 보이는 요소를 하나씩 열어 판정 (헤더·푸터 등 공통 영역 가이드, Run당 1회)
+   *  both(기본): 둘 다.  'header'는 interactive의 옛 이름(하위 호환).
+   *  펼쳐서 검사할 영역(헤더/푸터)은 가이드 이름·문서 제목에서 자동 판별한다.
+   *  판정은 가이드 문서 1건당 AI 호출 1회라, 맞지 않는 방식에 넣으면 호출만 낭비된다. */
+  scope?: 'page' | 'interactive' | 'both' | 'header';
 }
 
 export interface SiteProfile {
@@ -126,6 +140,7 @@ export interface PageTemplate {
   checkScenarios: CheckScenarios;
   samplingStrategy: SamplingStrategy;
   sampleSize: number;
+  guideSampling: GuideSampling;
   createdAt: string;
   updatedAt: string;
 }
@@ -139,6 +154,8 @@ export interface PageInstance {
   lastSeenAt: string;
   isActive: boolean;
   contentFingerprint: string | null;
+  /** 탐색 때 수집한 화면 요소 목록 (버튼 종류·선택 묶음 등) - 대표 페이지 선정에 쓴다. 수집 전이면 null */
+  structureFeatures: string[] | null;
 }
 
 export interface Run {

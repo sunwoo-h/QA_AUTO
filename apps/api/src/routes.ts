@@ -17,8 +17,8 @@ import {
   type SiteProfile,
 } from '@oneweb-qa/shared';
 import { buildGtWorkbook, type GtRow } from './gt-excel.js';
-import { generateAISummaries, generateScenarioDraft, runDiscovery, runQa, suggestGtTypes, translateGtDictionary, type GtAiItem, type GtAiSuggestion, type SamplingOverride, type WorkerDeps } from '@oneweb-qa/worker';
-import { GT_CATALOG } from '@oneweb-qa/shared';
+import { generateAISummaries, generateScenarioDraft, matchesBinding, runDiscovery, runQa, suggestGtTypes, translateGtDictionary, type GtAiItem, type GtAiSuggestion, type SamplingOverride, type WorkerDeps } from '@oneweb-qa/worker';
+import { GT_CATALOG, pickRepresentatives } from '@oneweb-qa/shared';
 import type { Repo } from './repo.js';
 import { eventHub } from './events.js';
 import { STORAGE_DIR } from './db.js';
@@ -262,7 +262,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     });
     if (!dictionary) {
       const hint = error?.includes('expired') || error?.includes('401')
-        ? 'H-Chat API 키가 만료되었습니다 — 재발급 후 .env를 교체해 주세요.'
+        ? 'H-Chat API 키가 만료되었습니다 - 재발급 후 .env를 교체해 주세요.'
         : 'H-Chat(사내망) 연결을 확인해 주세요.';
       return reply.code(502).send({ error: `${hint}${error ? ` (상세: ${error})` : ''}` });
     }
@@ -335,7 +335,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     if (!profile) return reply.code(404).send({ error: 'Profile not found' });
     const signals = readGtJson<Record<string, Record<string, unknown>>>('gt-signals', profile.id);
     if (!signals) {
-      return reply.code(409).send({ error: '페이지 시그널이 없습니다 — 먼저 탐색을 한 번 실행해 주세요 (탐색 시 자동 수집됩니다).' });
+      return reply.code(409).send({ error: '페이지 시그널이 없습니다 - 먼저 탐색을 한 번 실행해 주세요 (탐색 시 자동 수집됩니다).' });
     }
     const { dict: dictForAi } = loadDictionary(profile.id);
     const candidates: GtAiItem[] = [];
@@ -356,7 +356,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
       candidates.push({
         pathPattern: t.pathPattern,
         url: inst.normalizedUrl,
-        signals: sig ?? { note: '페이지 시그널 없음(빈 문서) — URL 경로만으로 판단' },
+        signals: sig ?? { note: '페이지 시그널 없음(빈 문서) - URL 경로만으로 판단' },
       });
     }
     if (candidates.length === 0) {
@@ -371,9 +371,9 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     if (!out) {
       // 실제 실패 사유를 그대로 전달 + 흔한 원인별 안내 (사내망/키 만료를 구분)
       const hint = aiError?.includes('expired') || aiError?.includes('401')
-        ? 'H-Chat API 키가 만료되었습니다 — 키를 재발급해 .env의 ANTHROPIC_API_KEY를 교체해 주세요.'
+        ? 'H-Chat API 키가 만료되었습니다 - 키를 재발급해 .env의 ANTHROPIC_API_KEY를 교체해 주세요.'
         : aiError?.includes('Connection') || aiError?.includes('403')
-          ? 'H-Chat(사내망) 연결을 확인해 주세요 — 재택 환경에서는 사용할 수 없습니다.'
+          ? 'H-Chat(사내망) 연결을 확인해 주세요 - 재택 환경에서는 사용할 수 없습니다.'
           : 'H-Chat 호출에 실패했습니다.';
       return reply.code(502).send({ error: `${hint}${aiError ? ` (상세: ${aiError})` : ''}` });
     }
@@ -478,7 +478,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     }
     const bad = invalidUrlIn(profile.startUrls);
     if (bad) {
-      return reply.code(400).send({ error: `프로필의 탐색 URL이 올바르지 않습니다: ${bad} — 설정에서 수정해 주세요.` });
+      return reply.code(400).send({ error: `프로필의 탐색 URL이 올바르지 않습니다: ${bad} - 설정에서 수정해 주세요.` });
     }
     // 동시 실행 보호: 같은 프로필의 탐색·검사가 진행 중이면 새 실행을 막는다
     // (다중 사용자 환경에서 서버 과부하와 탐색 교차를 방지)
@@ -517,11 +517,20 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     const run = repo.getRun((req.params as { id: string }).id);
     if (!run) return reply.code(404).send({ error: 'Run not found' });
     const templates = repo.listTemplates(run.siteProfileId);
+    const bindings = repo.getProfile(run.siteProfileId)?.guideBindings ?? [];
     return templates.map((t) => {
       const active = repo.listInstances(t.id, true);
       const all = repo.listInstances(t.id, false);
+      // 프로덕트 가이드가 연결된 유형이면, 대표 페이지 선정 결과를 미리 계산해 승인 화면에 보여 준다
+      // (본문 검사 방식의 가이드만 해당 - 헤더·푸터 가이드는 실행당 1회라 대표 선정과 무관)
+      const guideBound = bindings.some((b) => (b.scope ?? 'both') !== 'interactive' && b.scope !== 'header' && matchesBinding(t.pathPattern, b));
+      const pick = guideBound && active.length >= 2 ? pickRepresentatives(active.map((i) => ({ id: i.id, url: i.normalizedUrl, features: i.structureFeatures }))) : null;
       return {
         ...t,
+        guideBound,
+        representativeCount: guideBound ? (active.length < 2 ? active.length : pick ? pick.chosen.length : 1) : null,
+        representativeFeatures: pick ? pick.totalFeatures : null,
+        representativeUrls: pick ? pick.steps.map((s) => s.url) : [],
         instanceCount: active.length,
         lostCount: all.length - active.length,
         isNew: t.createdAt >= run.createdAt,
@@ -552,9 +561,17 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
         repo.updateTemplate(o.templateId, {
           samplingStrategy: o.samplingStrategy,
           ...(o.sampleSize ? { sampleSize: o.sampleSize } : {}),
+          ...(o.guideSampling ? { guideSampling: o.guideSampling } : {}),
         });
       }
     }
+    // 중복 실행 차단: 승인을 받는 즉시(동기) 상태를 RUNNING으로 바꾼다.
+    // runQa는 시작 직후 Confluence 가이드를 불러오느라 수 초간 상태를 바꾸지 못하는데, 그 사이
+    // 승인 버튼이 다시 눌리면 같은 실행에서 검사가 여러 번 동시에 돌아 결과가 중복 적재됐다
+    // (2026-11-11 기아 이탈리아: 1페이지 실행에 검사 8세트). 위의 상태 확인과 이 갱신 사이에는
+    // await가 없으므로 두 번째 요청은 반드시 409로 거절된다.
+    repo.updateRun(runId, { status: 'RUNNING', approvedTemplateIds: body.templateIds });
+    deps.emit({ type: 'run.status', runId, status: 'RUNNING' });
     runQa(deps, runId, body.templateIds, body.samplingOverrides ?? []).catch((err) => {
       deps.log(`QA 실행 오류: ${err.message}`);
       repo.updateRun(runId, { status: 'FAILED', error: String(err.message).slice(0, 500) });
@@ -706,6 +723,14 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
 
   app.get('/api/findings/:id/screenshot', async (req, reply) => {
     const finding = repo.getFinding((req.params as { id: string }).id);
+    // ?i=N — 프로덕트 가이드 판정의 관련 화면 목록(detail.screens) 중 N번째 (결과 모달의 좌우 넘김용)
+    const { i } = req.query as { i?: string };
+    if (finding && i !== undefined) {
+      const screens = (finding.detail as { screens?: { key?: string }[] }).screens;
+      const key = Array.isArray(screens) ? screens[Number(i)]?.key : undefined;
+      if (typeof key !== 'string' || !key.startsWith('screenshots/')) return reply.code(404).send({ error: '스크린샷 없음' });
+      return sendEvidence(reply, key, 'image/png');
+    }
     if (!finding?.screenshotKey) return reply.code(404).send({ error: '스크린샷 없음' });
     return sendEvidence(reply, finding.screenshotKey, 'image/png');
   });

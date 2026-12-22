@@ -143,6 +143,7 @@ export function createRepo(db: Database.Database) {
       checkScenarios: P(r.check_scenarios, {}),
       samplingStrategy: r.sampling_strategy,
       sampleSize: r.sample_size,
+      guideSampling: r.guide_sampling === 'ALL' ? 'ALL' : 'REPRESENTATIVE',
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     };
@@ -189,13 +190,14 @@ export function createRepo(db: Database.Database) {
     const merged = { ...cur, ...patch };
     db.prepare(
       `UPDATE page_templates SET semantic_name=?, identity_params=?, check_scenarios=?,
-        sampling_strategy=?, sample_size=?, updated_at=? WHERE id=?`,
+        sampling_strategy=?, sample_size=?, guide_sampling=?, updated_at=? WHERE id=?`,
     ).run(
       merged.semanticName,
       J(merged.identityParams),
       J(merged.checkScenarios),
       merged.samplingStrategy,
       merged.sampleSize,
+      merged.guideSampling === 'ALL' ? 'ALL' : 'REPRESENTATIVE',
       now(),
       id,
     );
@@ -214,6 +216,7 @@ export function createRepo(db: Database.Database) {
       lastSeenAt: r.last_seen_at,
       isActive: !!r.is_active,
       contentFingerprint: r.content_fingerprint ?? null,
+      structureFeatures: r.structure_features ? P(r.structure_features, null) : null,
     };
   }
 
@@ -271,6 +274,10 @@ export function createRepo(db: Database.Database) {
       .prepare('UPDATE page_instances SET is_active = 0 WHERE template_id = ? AND is_active = 1')
       .run(templateId);
     return res.changes;
+  }
+
+  function updateInstanceFeatures(id: string, features: string[]): void {
+    db.prepare('UPDATE page_instances SET structure_features = ? WHERE id = ?').run(J(features), id);
   }
 
   function updateInstanceFingerprint(id: string, fingerprint: string): void {
@@ -632,6 +639,7 @@ export function createRepo(db: Database.Database) {
     findInstanceByUrl,
     deactivateAllInstances,
     updateInstanceFingerprint,
+    updateInstanceFeatures,
     createRun,
     getRun,
     listRuns,

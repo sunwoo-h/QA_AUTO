@@ -14,6 +14,12 @@ export function useHashRoute(): string {
   return route;
 }
 
+/** 긴 줄표(U+2014)를 화면에 내보내지 않는다. 이 서비스의 문구 규칙이며, 이미 저장된 검사 결과나
+ *  AI가 쓴 문장에 섞여 있는 것도 표시할 때 바꾼다. */
+export function noDash(text: string): string {
+  return text.replace(/\s*\u2014\s*/g, ' - ');
+}
+
 export function navigate(path: string): void {
   window.location.hash = path;
 }
@@ -46,7 +52,7 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
 };
 
 export const VERDICT_DESC: Record<Verdict, string> = {
-  FAIL: '검사는 정상 수행됐고, 페이지가 기준을 충족하지 못했습니다 (사이트 결함) — 조치 필요',
+  FAIL: '검사는 정상 수행됐고, 페이지가 기준을 충족하지 못했습니다 (사이트 결함) - 조치 필요',
   DATA_ISSUE: '사이트 결함이 아니라 테스트 데이터 부족으로 판정된 항목입니다',
   NEEDS_REVIEW: '자동 판정이 어려워 사람의 확인이 필요한 항목입니다',
   PASS: '검사를 통과했습니다',

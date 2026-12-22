@@ -160,6 +160,9 @@ function evalPage(page: Page, arg: Record<string, unknown>): Promise<unknown> {
   return page.evaluate(`${PAGE_FN}(${JSON.stringify(arg)})`);
 }
 
+/** 헤더 메뉴 탐색 헬퍼 재사용용 (프로덕트 가이드의 헤더 메뉴 검사가 같은 후보 판정·호버 마킹을 쓴다) */
+export const evalChromePage = evalPage;
+
 /** 링크/버튼 진입점: 이 주소로 이동하는 UI 요소의 위치 정보 */
 interface LinkSource {
   text: string;
@@ -441,10 +444,10 @@ export async function runChromeCheck(opts: {
           httpStatus: it.httpStatus,
           ...(it.signal ? { signal: it.signal } : {}),
           ...(botBlocked
-            ? { signal: '외부 사이트의 자동화 차단(봇 방어)일 가능성이 높습니다 — 브라우저에서 직접 확인해 주세요' }
+            ? { signal: '외부 사이트의 자동화 차단(봇 방어)일 가능성이 높습니다 - 브라우저에서 직접 확인해 주세요' }
             : {}),
           ...(it.redirectChain?.length ? { redirectChain: it.redirectChain } : {}),
-          note: '모든 페이지에 공통 노출되는 영역(헤더/메뉴/푸터)의 내비게이션 — Run당 1회 검사',
+          note: '모든 페이지에 공통 노출되는 영역(헤더/메뉴/푸터)의 내비게이션 - Run당 1회 검사',
         },
         screenshotKey: shotByMenu.get(first?.menuPath ?? null) ?? null,
       });

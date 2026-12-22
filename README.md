@@ -213,7 +213,18 @@ AI 요약 없이도 모든 검사·리포트는 정상 동작합니다. AI 요�
 copy .env.example .env      # (macOS/Linux는 cp)
 ```
 
-`.env` 파일을 열어 `ANTHROPIC_API_KEY=` 뒤에 Anthropic API 키를 넣고 서버를 재시작하세요.
+`.env` 파일을 열어 `ANTHROPIC_API_KEY=` 뒤에 H-Chat(Anthropic 호환) API 키를 넣고,
+`ANTHROPIC_BASE_URL=` 에 H-Chat 게이트웨이 주소를 넣은 뒤 서버를 재시작하세요.
+(`ANTHROPIC_BASE_URL`이 비어 있으면 사내 게이트웨이가 아닌 Anthropic 공식 API로 요청이 나갑니다.)
+
+H-Chat 주소는 두 가지가 있고 과금 방식이 다릅니다 (2026-11-18 실측).
+
+| 주소 | 과금 | 비고 |
+|---|---|---|
+| `https://internal-apigw-kr.hmg-corp.io/hchat-in/api/v3` (Chat API, **권장**) | 일반 입력 | 캐시를 쓰지 않습니다 |
+| `https://h-chat-api.autoever.com/claude-code/v2` (Claude Code 연동) | 모든 입력이 1시간 캐시 쓰기 (입력 단가의 2배) | 호출마다 내용이 다른 이 서비스에는 불리합니다 |
+
+Chat API 주소를 넣으면 요청 경로와 인증 헤더를 Chat API 규격으로 자동 변환합니다 (`apps/worker/src/ai-client.ts`).
 검사 완료 후 결과 화면의 **AI 비즈니스 요약 탭 → "AI 요약 생성" 버튼**을 누르면 그 실행의 요약이 생성됩니다
 (자동 생성하지 않음 — 필요한 실행만 선택해 요약하므로 불필요한 API 비용이 들지 않습니다).
 (모델 기본값: `claude-opus-5`, `.env`의 `ANTHROPIC_MODEL`로 변경 가능 — 사내 H-Chat은 claude-sonnet-5 등 허용 모델 지정 필요)
@@ -258,6 +269,13 @@ API 토큰은 <https://id.atlassian.com/manage-profile/security/api-tokens> 에�
 
 검사 기준을 바꾸려면 **Confluence 문서만 수정**하면 됩니다. 실행 시작 시 1회 로드하며
 각 문서의 버전 번호를 기록해, 결과에서 "어느 가이드 버전 기준인지" 추적할 수 있습니다.
+
+**검사 범위 (두 단계)**
+
+- **페이지 검사** — 가이드가 연결된 유형의 페이지마다, 전체 화면 스크린샷(최대 8장)과 보이는 텍스트로 조항별 판정
+- **헤더 메뉴 검사 (Run당 1회)** — 호버·클릭해야 보이는 GNB·Utility 메뉴(메가메뉴, 검색, 마이페이지, 국가 선택, 전체 메뉴 등)를
+  대표 페이지에서 하나씩 펼쳐 화면을 찍고, 헤더 관련 조항만 따로 판정 (제출·로그인류 버튼은 클릭하지 않음)
+- Admin 설정값처럼 화면만으로 알 수 없는 조항은 판정하지 않고, 결과 탭의 "화면으로 검증하지 못한 조항" 목록에 따로 표시
 
 결과는 실행 결과 화면의 **프로덕트 가이드 검사 탭**에서 규칙 기반 검사와 분리해 확인합니다
 (판정 · 가이드 문서 링크 · 조항 · 검사 내용 · 근거 스크린샷, H-Chat 토큰 사용량 포함).

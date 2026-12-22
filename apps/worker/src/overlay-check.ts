@@ -451,7 +451,7 @@ export async function exploreOverlays(opts: {
           aspectOutliers: report.aspectOutliers,
           backgroundOutliers: report.backgroundOutliers,
           dimensionOutliers: report.dimensionOutliers,
-          note: '같은 그룹 이미지들과 비율·배경·해상도가 다른 이미지 — 시각적 일관성 확인 필요',
+          note: '같은 그룹 이미지들과 비율·배경·해상도가 다른 이미지 - 시각적 일관성 확인 필요',
         },
         screenshotKey,
       });

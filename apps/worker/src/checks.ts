@@ -22,7 +22,23 @@ import {
 import { computeFingerprint } from './fingerprint.js';
 import { autoScroll, dismissConsentBanners, expandListContent, PLACEHOLDER_SRC } from './explore.js';
 import { exploreOverlays } from './overlay-check.js';
-import { collectGuideEvidence, judgeGuideCompliance, type GuideDoc } from './guide-check.js';
+import { collectSectionInteractions, MAX_STATES_PER_SECTION } from './guide-section-interact.js';
+
+/** 구성 화면(Configurator Build Yours 등)에서 섹션당 눌러 보는 화면 수 */
+const APP_LAYOUT_STATES_PER_SECTION = 6;
+import {
+  collectGuideEvidence,
+  collectSectionEvidence,
+  guideCoverageFinding,
+  guideScreensOf,
+  judgeGuideByDocument,
+  mapDocsToSections,
+  SECTION_MAX_CHUNKS,
+  isAppLayout,
+  type GuideDoc,
+  type GuideEvidence,
+  type SectionMapping,
+} from './guide-check.js';
 
 export interface PendingFinding {
   level: CheckLevel;
@@ -39,7 +55,7 @@ export interface PageQAResult {
   skippedUnchanged: boolean;
   fingerprint: string | null;
   /** 프로덕트 가이드 검사의 H-Chat 실측 토큰 (이 페이지 1회분) — qa-runner가 런 단위로 합산 */
-  guideUsage?: { inputTokens: number; outputTokens: number };
+  guideUsage?: { inputTokens: number; outputTokens: number; calls: number };
 }
 
 export interface PageQAOptions {
@@ -63,6 +79,10 @@ export interface PageQAOptions {
   /** AI 가이드 검사용 가이드 원문 — qa-runner가 이 유형에 바인딩된 가이드를 매칭해 전달.
    *  비어 있으면 AI_GUIDE 레벨은 실행되지 않는다. */
   guideDocs?: GuideDoc[];
+  /** 이 페이지가 유형의 대표로 뽑혀 검사되는 경우: 유형 전체 페이지 수와 대표 수 (결과 화면 표시용) */
+  guideRepresentative?: { total: number; chosen: number; templateName: string };
+  /** 프로덕트 가이드 검사 진행 상황 알림 (실행 화면의 진행 로그에 표시) */
+  onGuideProgress?: (message: string) => void;
 }
 
 /** 통화 형식 검증 정규식 (locale 기반, FR-4.2 rule: "currency:EUR" 등) */
@@ -150,7 +170,7 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
   });
 
   let fingerprint: string | null = null;
-  let guideUsage: { inputTokens: number; outputTokens: number } | undefined;
+  let guideUsage: { inputTokens: number; outputTokens: number; calls: number } | undefined;
   let skippedUnchanged = false;
 
   try {
@@ -382,41 +402,185 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
       });
     }
 
-    /* ---------- L4: 동선 검사 ---------- */
-    if (levels.includes('L4')) {
-      levelsExecuted.push('L4');
-      await runL4(page, template.checkScenarios, findings);
-    }
-
     /* ---------- AI_GUIDE: 프로덕트 가이드 적합성 (AI 트랙) ----------
        이 페이지 유형에 가이드가 바인딩된 경우에만 실행된다 (opts.guideDocs는 qa-runner가
-       바인딩 매칭 후 전달). 규칙 검사와 독립 — H-Chat이 가이드+화면 증거로 조항별 판정. */
+       바인딩 매칭 후 전달). 규칙 검사와 독립 - H-Chat이 가이드+화면 증거로 조항별 판정.
+       L4 동선 시나리오보다 먼저 실행한다: 시나리오가 다른 페이지로 이동한 채 끝나면
+       엉뚱한 화면이 가이드 판정에 들어가기 때문. */
     if (opts.guideDocs?.length) {
       levelsExecuted.push('AI_GUIDE');
       try {
-        const evidence = await collectGuideEvidence(page);
-        // 화면 슬라이스를 전부 저장해 두고, 각 판정이 근거로 삼은 화면을 finding에 연결한다
-        // (위반 영역이 상단 KV 밖이어도 해당 화면이 첨부되도록)
-        const sliceKeys: string[] = [];
-        evidence.slices.forEach((buf, i) => {
-          const key = path.join('screenshots', opts.runId, `${opts.jobId}-guide-s${i + 1}.png`).replace(/\\/g, '/');
+        opts.onGuideProgress?.(`검사 시작 - 가이드 문서 ${opts.guideDocs.length}건 기준, 화면 캡처 중`);
+        const docs = opts.guideDocs;
+        const saveShot = (buf: Buffer, name: string): string => {
+          const key = path.join('screenshots', opts.runId, `${opts.jobId}-guide-${name}.png`).replace(/\\/g, '/');
           const fp = path.join(storageDir, key);
           fs.mkdirSync(path.dirname(fp), { recursive: true });
           fs.writeFileSync(fp, buf);
-          sliceKeys.push(key);
-        });
+          return key;
+        };
+        // 섹션 단위 캡처 → 가이드 문서와 짝짓기 → 문서별 판정에는 자기 섹션 화면만 보낸다.
+        // 구획을 찾지 못한 페이지는 기존 방식(900px 슬라이스 전체를 모든 문서에)으로 폴백한다.
+        const sections = await collectSectionEvidence(page).catch(() => []);
+        const sliceKeys: string[] = [];
+        const sliceLabels: string[] = [];
+        let mapping: SectionMapping[] | null = null;
+        let mapUsage = { inputTokens: 0, outputTokens: 0, calls: 0 };
+        let evidenceFor: ((doc: GuideDoc, i: number) => GuideEvidence | null) | undefined;
+        let sharedEvidence: GuideEvidence | undefined;
+        // 본문 섹션 안에서 눌러 본 요소 (결과 화면 표시용)
+        const interactionLog: string[] = [];
+        let interactionNote: string | undefined;
+        if (sections.length >= 2) {
+          // 화면을 전부 저장해 두고(전체 목록), 각 판정이 근거로 삼은 화면을 finding에 연결한다
+          const flat: { sectionNo: number; label: string; buf: Buffer; revealed?: string[] }[] = [];
+          for (const sec of sections) {
+            sec.images.forEach((buf, k) => {
+              flat.push({
+                sectionNo: sec.no,
+                label: `섹션 ${sec.no}${sec.heading ? ` - ${sec.heading}` : ''}${sec.images.length > 1 ? ` (${k + 1}/${sec.images.length})` : ''}`,
+                buf,
+              });
+            });
+          }
+          flat.forEach((f, i) => {
+            sliceKeys.push(saveShot(f.buf, `sec${f.sectionNo}-${i + 1}`));
+            sliceLabels.push(f.label);
+          });
+          opts.onGuideProgress?.(`섹션 ${sections.length}개 캡처 - 가이드 문서 ${docs.length}건과 짝짓는 중`);
+          const mapped = await mapDocsToSections({ url, docs, sections });
+          mapping = mapped.mapping;
+          mapUsage = mapped.usage;
+          const nComp = mapping.filter((m) => m.kind === 'component').length;
+          const nAbsent = mapping.filter((m) => m.kind === 'absent').length;
+          opts.onGuideProgress?.(`짝짓기 완료 - 섹션 지정 ${nComp}건 · 전체 화면 ${docs.length - nComp - nAbsent}건 · 이 페이지에 없음 ${nAbsent}건`);
+          // ---- 섹션 안 조작: 컴포넌트와 짝지어진 섹션의 탭·캐러셀·툴팁/모달 버튼을 눌러 본 화면을 추가한다 ----
+          // (검사 중인 페이지 상태를 건드리지 않도록 새 페이지에서 수행 — guide-section-interact.ts)
+          const baseCount = flat.length;
+          const targetNos = [...new Set(mapping.flatMap((m) => (m.kind === 'component' ? m.sections : [])))].sort((a, b) => a - b);
+          const appLayout = await isAppLayout(page);
+          if (targetNos.length > 0) {
+            opts.onGuideProgress?.(`섹션 ${targetNos.length}곳의 탭·버튼을 눌러 펼친 화면 캡처 중`);
+            const explored = await collectSectionInteractions({
+              context,
+              url,
+              expected: sections,
+              sectionNos: targetNos,
+              expandClicks: opts.maxExpandClicks,
+              // 구성 화면(안쪽 스크롤을 푼 앱 형태)은 버튼이 매우 많으므로 섹션당 화면 수를 제한한다.
+              // 값 고르기(트림·색상·옵션 등)는 누르지 않으므로 섹션 간 상태가 섞이지 않는다.
+              ...(appLayout ? { maxPerSection: APP_LAYOUT_STATES_PER_SECTION } : {}),
+            }).catch((err) => ({ interactions: [], truncated: false, skippedReason: `조작 탐색 오류: ${(err as Error).message.slice(0, 120)}` }));
+            for (const x of explored.interactions) {
+              const sec = sections.find((sc) => sc.no === x.sectionNo);
+              const label = `섹션 ${x.sectionNo}${sec?.heading ? ` - ${sec.heading}` : ''} · '${x.control}' 누른 뒤`;
+              flat.push({ sectionNo: x.sectionNo, label, buf: x.image, revealed: x.revealed });
+              sliceKeys.push(saveShot(x.image, `sec${x.sectionNo}-int${flat.length}`));
+              sliceLabels.push(label);
+              interactionLog.push(`섹션 ${x.sectionNo}${sec?.heading ? `(${sec.heading})` : ''} '${x.control}'`);
+            }
+            interactionNote = explored.skippedReason ?? (explored.truncated ? '안전장치 한도(화면 수·시간)에 도달해 일부 요소는 눌러 보지 못했습니다' : undefined);
+            opts.onGuideProgress?.(`펼친 화면 ${explored.interactions.length}장 캡처${interactionNote ? ` (${interactionNote})` : ''}`);
+          }
+          evidenceFor = (_doc, i) => {
+            const m = mapping![i];
+            if (m.kind === 'absent') return null;
+            if (m.kind === 'component') {
+              const mine = flat.map((f, idx) => ({ ...f, idx })).filter((f) => m.sections.includes(f.sectionNo));
+              // 기본 화면(섹션당 최대 SECTION_MAX_CHUNKS장) + 그 섹션에서 눌러 본 뒤의 화면 전부 (안전장치 한도까지)
+              const picked = [...mine.filter((f) => f.idx < baseCount).slice(0, SECTION_MAX_CHUNKS * Math.max(1, m.sections.length)), ...mine.filter((f) => f.idx >= baseCount).slice(0, MAX_STATES_PER_SECTION)];
+              const secs = sections.filter((sec) => m.sections.includes(sec.no));
+              const hasInteractions = picked.some((f) => f.idx >= baseCount);
+              return {
+                slices: picked.map((f) => f.buf),
+                labels: picked.map((f) => f.label),
+                ids: picked.map((f) => f.idx),
+                topText: [
+                  ...secs.map((sec) => `[섹션 ${sec.no} 기본 상태] ${sec.texts.join(' · ')}`),
+                  ...picked.filter((f) => f.idx >= baseCount).map((f) => `[${f.label}] 새로 보인 내용: ${(f.revealed ?? []).join(' · ') || '(화면 참조)'}`),
+                ],
+                intro:
+                  `검사 대상 페이지(${url})에서 이 가이드 문서의 컴포넌트에 해당하는 섹션의 화면과 그 섹션의 텍스트입니다 (라벨 참조). 페이지의 다른 영역은 포함되어 있지 않습니다.` +
+                  (hasInteractions
+                    ? ` 라벨에 "누른 뒤"가 붙은 화면은 그 섹션 안의 탭·캐러셀·버튼을 하나씩 누른 뒤의 상태입니다 - 기본 상태에서 보이지 않던 내용(다른 탭, 다음 슬라이드, 툴팁·모달)을 확인하는 데 쓰세요.`
+                    : ''),
+              };
+            }
+            // 페이지 전체에 적용되는 문서: 섹션마다 첫 화면 1장씩 (최대 10장)
+            const picked = flat.map((f, idx) => ({ ...f, idx })).filter((f, idx, arr) => idx < baseCount && arr.findIndex((x) => x.sectionNo === f.sectionNo) === idx).slice(0, 10);
+            return {
+              slices: picked.map((f) => f.buf),
+              labels: picked.map((f) => f.label),
+              ids: picked.map((f) => f.idx),
+              topText: sections.map((sec) => `[섹션 ${sec.no}] ${sec.texts.slice(0, 15).join(' · ')}`),
+              intro: `검사 대상 페이지(${url})의 본문을 위에서 아래로 섹션 단위로 나눈 화면과 섹션별 텍스트입니다 (라벨 참조).`,
+            };
+          };
+        } else {
+          const evidence = await collectGuideEvidence(page);
+          evidence.slices.forEach((buf, i) => sliceKeys.push(saveShot(buf, `s${i + 1}`)));
+          sharedEvidence = evidence;
+        }
         const guideShotKey = sliceKeys[0] ?? null;
-        const outcome = await judgeGuideCompliance({ url, docs: opts.guideDocs, evidence });
+        const outcome = await judgeGuideByDocument({
+          url,
+          docs,
+          evidence: sharedEvidence,
+          evidenceFor,
+          scope: 'page',
+          onDoc: (done, total, title) => opts.onGuideProgress?.(`AI 판정 ${done}/${total} 완료 - ${title}`),
+        });
+        if (outcome) {
+          outcome.usage.inputTokens += mapUsage.inputTokens;
+          outcome.usage.outputTokens += mapUsage.outputTokens;
+          outcome.usage.calls += mapUsage.calls;
+        }
+        opts.onGuideProgress?.(
+          outcome ? `검사 완료 - 조항 ${outcome.results.length}건 판정, 화면 검증 불가 ${outcome.notVerifiable.length}건` : '검사 실패 - AI 판정을 받지 못했습니다',
+        );
         const results = outcome?.results ?? null;
-        if (outcome) guideUsage = outcome.usage;
+        if (outcome) {
+          guideUsage = outcome.usage;
+          const cov = guideCoverageFinding(outcome, 'page', url);
+          findings.push({
+            level: 'AI_GUIDE',
+            checkId: cov.checkId,
+            verdict: cov.verdict,
+            detail: {
+              ...cov.detail,
+              ...(opts.guideRepresentative ? { representativeOf: opts.guideRepresentative } : {}),
+              ...(mapping
+                ? {
+                    sectionCount: sections.length,
+                    // 본문 섹션 안에서 눌러 본 요소 (헤더·푸터의 menusOpened와 같은 자리)
+                    menusOpened: interactionLog,
+                    ...(interactionNote ? { interactionNote } : {}),
+                    // 어느 문서를 어느 섹션 화면으로 판정했는지 (결과 검토·디버깅용)
+                    sectionMapping: mapping.map((m, i) => ({ guideTitle: docs[i].title, kind: m.kind, sections: m.sections, reason: m.reason })),
+                    absentDocs: mapping.flatMap((m, i) => (m.kind === 'absent' ? [{ guideTitle: docs[i].title, guideLabel: docs[i].guideLabel, reason: m.reason }] : [])),
+                  }
+                : { sectionCount: 0, note2: '본문 구획을 찾지 못해 전체 화면을 모든 문서 판정에 사용' }),
+            },
+          });
+          if (outcome.failedDocs.length > 0) {
+            findings.push({
+              level: 'AI_GUIDE',
+              checkId: 'guide.judge',
+              verdict: 'NEEDS_REVIEW',
+              detail: { failedDocs: outcome.failedDocs, note: `가이드 문서 ${outcome.failedDocs.length}건의 AI 판정 실패 (${outcome.failedDocs.join(', ').slice(0, 300)}) - 이 문서들은 수동 확인 필요` },
+              screenshotKey: guideShotKey,
+            });
+          }
+        }
         if (results) {
           for (const r of results) {
             findings.push({
               level: 'AI_GUIDE',
               checkId: r.checkId,
               verdict: r.verdict,
-              detail: r.detail,
-              screenshotKey: r.verdict === 'PASS' ? null : (r.sliceIndex ? sliceKeys[r.sliceIndex - 1] : null) ?? guideShotKey,
+              // screens: 이 판정과 관련된 화면 전부 (지목된 화면 먼저) — 결과 모달에서 좌우로 넘겨 본다
+              detail: { ...r.detail, screens: guideScreensOf(r, sliceKeys, (k) => sliceLabels[k] ?? `화면 ${k + 1}`) },
+              screenshotKey: r.verdict === 'PASS' && !r.detail.adminDeviation ? null : (r.sliceIndex ? sliceKeys[r.sliceIndex - 1] : null) ?? guideShotKey,
             });
           }
         } else {
@@ -424,7 +588,7 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
             level: 'AI_GUIDE',
             checkId: 'guide.judge',
             verdict: 'NEEDS_REVIEW',
-            detail: { note: 'AI 판정 실패(모델 거절 또는 응답 파싱 불가) — 수동 확인 필요' },
+            detail: { note: 'AI 판정 실패(모델 거절 또는 응답 파싱 불가) - 수동 확인 필요' },
             screenshotKey: guideShotKey,
           });
         }
@@ -433,9 +597,21 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
           level: 'AI_GUIDE',
           checkId: 'guide.judge',
           verdict: 'NEEDS_REVIEW',
-          detail: { note: `프로덕트 가이드 검사 오류: ${(err as Error).message.slice(0, 200)} — H-Chat 연결(사무실망) 확인` },
+          // 화면 캡처·페이지 조작 단계의 오류에는 H-Chat 안내를 붙이지 않는다 (원인이 다른데 연결 문제로 오해하게 된다)
+          detail: {
+            note: (() => {
+              const msg = (err as Error).message.replace(/\u001b\[[0-9;]*m/g, '').split('\n')[0].slice(0, 200);
+              return /^page\.|^locator\.|screenshot|Timeout \d+ms/.test(msg) ? `프로덕트 가이드 검사 오류 (화면 캡처 단계): ${msg}` : `프로덕트 가이드 검사 오류: ${msg} - H-Chat 연결(사무실망) 확인`;
+            })(),
+          },
         });
       }
+    }
+
+    /* ---------- L4: 동선 검사 ---------- */
+    if (levels.includes('L4')) {
+      levelsExecuted.push('L4');
+      await runL4(page, template.checkScenarios, findings);
     }
 
     /* ---------- DATA_ISSUE 시그니처 (FR-5.1~5.2) ---------- */
@@ -474,7 +650,7 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
             detail: {
               buttonsTried: overlayResult.buttonsTried,
               overlaysOpened: overlayResult.overlaysOpened,
-              note: '버튼으로 열리는 오버레이(모달) 콘텐츠 검사 — 문제 없음',
+              note: '버튼으로 열리는 오버레이(모달) 콘텐츠 검사 - 문제 없음',
             },
           });
         }
@@ -850,7 +1026,7 @@ async function runL3(
         ...(imageReport.duplicatedRects.length
           ? { evidenceRect: imageReport.duplicatedRects[0], evidenceRects: imageReport.duplicatedRects }
           : {}),
-        note: '이미지와 텍스트가 완전히 동일한 컴포넌트(카드)가 3곳 이상 반복 — 데이터 중복 또는 렌더링 오류 가능성',
+        note: '이미지와 텍스트가 완전히 동일한 컴포넌트(카드)가 3곳 이상 반복 - 데이터 중복 또는 렌더링 오류 가능성',
       },
     };
     findings.push(duplicateFinding);
@@ -1061,7 +1237,7 @@ async function runL3(
         level: 'L3',
         checkId: check.checkId,
         verdict: 'NEEDS_REVIEW',
-        detail: { note: '대상(selector/targetText) 또는 rule 미정의 — 자동 판정 불가', check },
+        detail: { note: '대상(selector/targetText) 또는 rule 미정의 - 자동 판정 불가', check },
       });
       continue;
     }
@@ -1110,7 +1286,7 @@ async function runL3(
         level: 'L3',
         checkId: check.checkId,
         verdict: 'NEEDS_REVIEW',
-        detail: { note: `알 수 없는 규칙: ${check.rule} — 자동 판정 불가 (FR-5.1)` },
+        detail: { note: `알 수 없는 규칙: ${check.rule} - 자동 판정 불가 (FR-5.1)` },
       });
     }
   }
@@ -1221,7 +1397,7 @@ async function applyDataIssueSignatures(
     level: 'L3',
     checkId: 'data.signature',
     verdict: 'DATA_ISSUE',
-    detail: { matched, note: '테스트 데이터 부족 시그니처 검출 — 사이트 결함 아님 (FR-5.1)' },
+    detail: { matched, note: '테스트 데이터 부족 시그니처 검출 - 사이트 결함 아님 (FR-5.1)' },
   });
   // 데이터 부족 상황에서 발생한 L2/L3 FAIL은 DATA_ISSUE로 재분류 (AC-5)
   for (const f of findings) {

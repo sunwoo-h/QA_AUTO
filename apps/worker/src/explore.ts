@@ -99,8 +99,12 @@ function runPageExplorer(
 }
 
 /** 쿠키/동의 배너가 상호작용을 가리는 것을 방지 (OneTrust 등 일반 패턴) */
-export async function dismissConsentBanners(page: Page): Promise<void> {
-  await page
+export async function dismissConsentBanners(page: Page): Promise<boolean> {
+  // 화면에 실제로 보이는 동의 버튼만 누른다. 동의가 끝난 뒤에도 배너·설정 창은 숨겨진 채 DOM에 남는데,
+  // 숨은 버튼을 다시 누르면 동의 도구가 재초기화되며 페이지의 다른 버튼 클릭을 가로채는 사이트가 있다
+  // (기아 이탈리아: OneTrust가 .category-item 클릭 처리기를 사이트의 카테고리 버튼에도 걸어 탭이 눌리지 않았다).
+  // 반환값: 이번 호출에서 동의 버튼을 눌렀는지.
+  return page
     .evaluate(() => {
       const roots = document.querySelectorAll(
         '[id*="onetrust"], [class*="onetrust"], [id*="cookie"], [class*="cookiebot"], [id*="consent"], [id*="didomi"], [role="dialog"]',
@@ -108,13 +112,17 @@ export async function dismissConsentBanners(page: Page): Promise<void> {
       for (const root of roots) {
         for (const btn of root.querySelectorAll('button')) {
           if (/accett|accept|agree|consenti|allow all|autoris|akzept|zustimm|aceptar|aceitar|모두 동의|동의|허용/i.test(btn.textContent || '')) {
+            const r = btn.getBoundingClientRect();
+            const cs = getComputedStyle(btn);
+            if (r.width === 0 || r.height === 0 || cs.visibility === 'hidden' || cs.display === 'none') continue;
             (btn as HTMLElement).click();
-            return;
+            return true;
           }
         }
       }
+      return false;
     })
-    .catch(() => {});
+    .catch(() => false);
 }
 
 /** 지연 로딩(lazy-load) 콘텐츠가 렌더링되도록 페이지 끝까지 스크롤 */

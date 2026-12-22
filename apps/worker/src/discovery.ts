@@ -75,6 +75,39 @@ const SITEMAP_VISIT_RATIO = 0.7;
  *  QA 잡 워치독(5분)과 같은 원리 — 클릭 탐색 예산(90초)을 여유 있게 넘는 3분. */
 const CRAWL_WATCHDOG_MS = 3 * 60_000;
 
+/**
+ * 페이지의 "화면 요소 목록"을 뽑는다 (문자열 소스 - tsx/esbuild __name 문제 회피).
+ * 같은 유형의 페이지들 가운데 대표를 고르는 데 쓴다: 유형에 나타나는 모든 요소가 한 번씩 포함되도록 최소한의 페이지를 고른다.
+ *
+ * 요소 = 화면에 보이는 조작 요소의 "모양"(태그 + 역할 + 클래스, 선택·열림 같은 상태 표시는 제외),
+ *        선택 묶음의 이름(라디오·체크박스 name, 숫자는 #로), 드롭다운, 그리고 지도·영상·입력 폼 같은 큰 구성물의 유무.
+ * 차량명·가격 같은 내용 문구는 넣지 않는다 - 내용이 아니라 화면 구성이 같은지를 보기 위한 것이다.
+ * 사이트의 헤더·푸터·쿠키 배너는 모든 페이지에 공통이라 제외한다. 특정 사이트의 클래스 이름을 가정하지 않는다.
+ */
+const STRUCTURE_FEATURES_SOURCE = `(() => {
+  const out = new Set();
+  const chrome = 'header, footer, nav, [role="banner"], [role="contentinfo"], [role="navigation"], [id*="onetrust"], [class*="onetrust"], [id*="cookie"], [class*="cookie"], [id*="consent"]';
+  const clsOf = (el) => (typeof el.className === 'string' ? el.className : '').split(/\\s+/).filter((c) => c && !/^(is-|has-)|^(active|selected|on|open|opened|current|checked|disabled|focus|hover)$|disabled$/i.test(c)).sort().join('.');
+  const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  for (const el of document.querySelectorAll('button, [role="button"], [role="tab"], summary, a[href="#"], label')) {
+    if (el.closest(chrome) || !shown(el)) continue;
+    out.add('btn|' + el.tagName + '|' + (el.getAttribute('role') || '') + '|' + clsOf(el));
+    if (out.size >= 300) break;
+  }
+  for (const el of document.querySelectorAll('input[type="radio"], input[type="checkbox"]')) {
+    if (el.closest(chrome)) continue;
+    out.add('grp|' + el.type + ':' + (el.name || '').replace(/\\d+/g, '#'));
+  }
+  for (const el of document.querySelectorAll('select')) { if (!el.closest(chrome) && shown(el)) out.add('sel|' + (el.name || '').replace(/\\d+/g, '#') + '|' + clsOf(el)); }
+  const main = document.querySelector('main, [role="main"]') || document.body;
+  if (main.querySelector('video')) out.add('media|video');
+  if (main.querySelector('iframe')) out.add('media|iframe');
+  if (main.querySelector('form')) out.add('media|form');
+  if (main.querySelector('table')) out.add('media|table');
+  if (main.querySelector('canvas')) out.add('media|canvas');
+  return Array.from(out).sort();
+})()`;
+
 export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<void> {
   const { repo, emit, log } = deps;
   const run = repo.getRun(runId);
@@ -120,7 +153,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
     await sleep(sitemapDelayMs);
     if (sitemapUrls.length === 0) {
       // 조용히 묻히면 "탐색이 유난히 작게 나온" 원인을 알 수 없게 된다 (기아 인도 사례)
-      log(`사이트맵을 불러오지 못했거나 비어 있음: ${sm} — 링크 탐색만으로 진행`);
+      log(`사이트맵을 불러오지 못했거나 비어 있음: ${sm} - 링크 탐색만으로 진행`);
       continue;
     }
     const inScope = sitemapUrls.filter(
@@ -138,12 +171,14 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
       seeds.push(...inScope);
     }
   }
-  if (sitemapSources.length === 0) log('사용할 사이트맵 없음 — 링크 탐색만으로 진행');
+  if (sitemapSources.length === 0) log('사용할 사이트맵 없음 - 링크 탐색만으로 진행');
   log(`시드 구성: 시작 URL ${run.startUrls.length}건 + 사이트맵 ${sitemapSeeded}건`);
 
   const visited = new Set<string>();
   const queue: QueueItem[] = [];
   const observedByPattern = new Map<string, Set<string>>();
+  /** 방문한 페이지별 화면 요소 목록 (대표 페이지 선정용) */
+  const featuresByUrl = new Map<string, string[]>();
   // AI 이름 초안용 페이지 <title>/H1 표본 (유형당 최대 3개) — 표시용 컨텍스트일 뿐 판정과 무관
   const titleSamplesByPattern = new Map<string, string[]>();
   // 구조 지문: 유형당 첫 페이지의 DOM 구조 해시 — 병합 "제안" 근거로만 쓰인다 (판정과 무관)
@@ -205,7 +240,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
 
   // 실행 옵션: 링크 오류(4xx/5xx) 페이지를 인벤토리에서 제외 (페이지 목록 추출용, 기본 꺼짐)
   const excludeErrorPages = Boolean((run.stats as { excludeErrorPages?: boolean }).excludeErrorPages);
-  if (excludeErrorPages) log('링크 오류 페이지 제외 모드로 탐색 — QA 검사 목적이면 이 옵션을 끄고 재탐색하세요');
+  if (excludeErrorPages) log('링크 오류 페이지 제외 모드로 탐색 - QA 검사 목적이면 이 옵션을 끄고 재탐색하세요');
   let excludedErrorCount = 0;
 
   let browser: Browser | null = null;
@@ -234,13 +269,13 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
     if (backoffCount > BACKOFF_GIVEUP) {
       rateLimitGiveUp = true;
       backoffUntil = 0;
-      log(`레이트 리밋이 백오프 ${BACKOFF_GIVEUP}회 후에도 계속됨 — 남은 큐를 포기하고 수집분으로 마무리 (대상 서버가 이 IP를 장기 차단 중, 시간을 두고 재탐색 권장)`);
+      log(`레이트 리밋이 백오프 ${BACKOFF_GIVEUP}회 후에도 계속됨 - 남은 큐를 포기하고 수집분으로 마무리 (대상 서버가 이 IP를 장기 차단 중, 시간을 두고 재탐색 권장)`);
       writeBackoffState(0, 0);
       return;
     }
     const waitMs = Math.min(BACKOFF_BASE_MS * 2 ** (backoffCount - 1), BACKOFF_MAX_MS);
     backoffUntil = Date.now() + waitMs;
-    log(`레이트 리밋(HTTP ${status}) 감지 (${url}) — 전체 탐색을 ${Math.round(waitMs / 1000)}초 쉬었다가 재개 (백오프 ${backoffCount}/${BACKOFF_GIVEUP})`);
+    log(`레이트 리밋(HTTP ${status}) 감지 (${url}) - 전체 탐색을 ${Math.round(waitMs / 1000)}초 쉬었다가 재개 (백오프 ${backoffCount}/${BACKOFF_GIVEUP})`);
     // 대기 상태를 DB에도 남긴다 — 통계가 갱신되지 않는 동안 화면이 "멈춤"으로 보이는 것을 막는다
     writeBackoffState(backoffUntil, Math.round(waitMs / 1000));
   };
@@ -292,7 +327,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
         if (Date.now() < backoffUntil) { await sleep(1000); continue; }
         if (backoffUntil > 0) {
           backoffUntil = 0;
-          log(`레이트 리밋 대기 종료 — 탐색 재개 (백오프 ${backoffCount}/${BACKOFF_GIVEUP})`);
+          log(`레이트 리밋 대기 종료 - 탐색 재개 (백오프 ${backoffCount}/${BACKOFF_GIVEUP})`);
           writeBackoffState(0, 0);
         }
         const item = queue.shift();
@@ -314,7 +349,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
             crawlPromise,
             new Promise<never>((_, reject) => {
               watchdog = setTimeout(
-                () => reject(new Error('CRAWL_WATCHDOG: 페이지 크래시 수준의 무응답 — 페이지 교체')),
+                () => reject(new Error('CRAWL_WATCHDOG: 페이지 크래시 수준의 무응답 - 페이지 교체')),
                 CRAWL_WATCHDOG_MS,
               );
             }),
@@ -469,6 +504,9 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
       const pattern = concretePattern;
       if (!observedByPattern.has(pattern)) observedByPattern.set(pattern, new Set());
       observedByPattern.get(pattern)!.add(item.url);
+      // 대표 페이지 선정용 화면 요소 목록 (AI 없음, 화면을 바꾸지 않는 읽기 전용 수집)
+      const features = (await page.evaluate(STRUCTURE_FEATURES_SOURCE).catch(() => null)) as string[] | null;
+      if (features && features.length > 0) featuresByUrl.set(item.url, features);
 
       // 유형별 방문 수 기록 + 병합 매핑 주기적 재계산 (25방문마다).
       // 주의: 방문 스킵(포화) 판단에는 "마지막 세그먼트 와일드카드(…/*)" 병합을 쓰지 않는다 —
@@ -495,7 +533,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
           .catch(() => null);
         if (meta && (meta.title || meta.h1)) {
           const arr = titleSamplesByPattern.get(pattern) ?? [];
-          arr.push(meta.title && meta.h1 && meta.title !== meta.h1 ? `${meta.title} — ${meta.h1}` : meta.title || meta.h1);
+          arr.push(meta.title && meta.h1 && meta.title !== meta.h1 ? `${meta.title} - ${meta.h1}` : meta.title || meta.h1);
           titleSamplesByPattern.set(pattern, arr);
         }
       }
@@ -609,7 +647,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
         if (expandClicks > 0) {
           await autoScroll(page);
           await waitForDomStable(page, 1500);
-          log(`목록 펼침 ${expandClicks}회 — 클릭 탐색 후보 풀 확장 (${item.url})`);
+          log(`목록 펼침 ${expandClicks}회 - 클릭 탐색 후보 풀 확장 (${item.url})`);
         }
       }
 
@@ -645,7 +683,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
           hrefs.push(...result.urls);
         }
         if (result.truncated) {
-          log(`클릭 탐색 예산 초과로 일부만 확인함 (${item.url}) — Safety Cap의 '페이지당 최대 클릭 수'로 조정 가능`);
+          log(`클릭 탐색 예산 초과로 일부만 확인함 (${item.url}) - Safety Cap의 '페이지당 최대 클릭 수'로 조정 가능`);
         }
       } else if (maxClicks > 0 && (productiveGroupsByPattern.get(pattern)?.size ?? 0) > 0) {
         // 경량 클릭 탐색: 완전 탐색에서 검증된 "이동을 만드는" 버튼 그룹만 눌러본다.
@@ -731,7 +769,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
     }
     if (detected !== profile.locale) {
       repo.updateProfile(profile.id, { locale: detected });
-      log(`locale 자동 감지: ${detected} (기존: ${profile.locale}) — 검사 브라우저에 적용됩니다`);
+      log(`locale 자동 감지: ${detected} (기존: ${profile.locale}) - 검사 브라우저에 적용됩니다`);
     }
   }
 
@@ -739,14 +777,14 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
     log(`링크 오류(4xx/5xx)로 제외된 페이지 ${excludedErrorCount}건`);
   }
   if (loadFailures > 0) {
-    log(`페이지 로드 실패 ${loadFailures}건 / 시도 ${crawled}건 — 실패가 많으면 대상 사이트의 봇 차단(WAF) 또는 부하 설정 점검 필요`);
+    log(`페이지 로드 실패 ${loadFailures}건 / 시도 ${crawled}건 - 실패가 많으면 대상 사이트의 봇 차단(WAF) 또는 부하 설정 점검 필요`);
   }
   if (rateLimitHits > 0) {
-    log(`레이트 리밋(429) 응답 ${rateLimitHits}건 · 백오프 ${backoffCount}회${rateLimitGiveUp ? ' · 상한 초과로 잔여 큐 포기' : ''} — 같은 호스트 동시 탐색을 피하고 요청 지연을 늘리세요`);
+    log(`레이트 리밋(429) 응답 ${rateLimitHits}건 · 백오프 ${backoffCount}회${rateLimitGiveUp ? ' · 상한 초과로 잔여 큐 포기' : ''} - 같은 호스트 동시 탐색을 피하고 요청 지연을 늘리세요`);
   }
   if (saturatedSkips > 0 || seedBudgetSkips > 0) {
     log(
-      `방문 생략: 유형 포화 ${saturatedSkips}건 · 사이트맵 시드 상한 ${seedBudgetSkips}건 — ` +
+      `방문 생략: 유형 포화 ${saturatedSkips}건 · 사이트맵 시드 상한 ${seedBudgetSkips}건 - ` +
         `실방문 ${crawled}건(시드 ${sitemapVisits}·발견 ${crawled - sitemapVisits})`,
     );
   }
@@ -831,7 +869,9 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
       for (const key of template.identityParams) {
         if (allParams[key] !== undefined) identityValues[key] = allParams[key];
       }
-      repo.upsertInstance(template.id, url, identityValues);
+      const inst = repo.upsertInstance(template.id, url, identityValues);
+      const feats = featuresByUrl.get(url);
+      if (feats) repo.updateInstanceFeatures(inst.id, feats);
     }
   }
 
@@ -859,7 +899,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
       }
       log(`AI 이름 초안 적용: 새 유형 ${renamed}/${createdTemplates.length}개 (나머지는 규칙 이름 유지, 설정에서 수정 가능)`);
     } else if (process.env.ANTHROPIC_API_KEY) {
-      log('AI 이름 초안 생성 실패 — 규칙 기반 이름 유지');
+      log('AI 이름 초안 생성 실패 - 규칙 기반 이름 유지');
     }
   }
   const newTemplateNames = createdTemplates.map((t) => {
@@ -887,7 +927,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
     .map((paths) => [...paths].sort())
     .slice(0, 8);
   if (structureMergeProposals.length > 0) {
-    log(`구조 지문 병합 제안 ${structureMergeProposals.length}건 — 승인 화면에서 확인해 규칙으로 저장할 수 있습니다`);
+    log(`구조 지문 병합 제안 ${structureMergeProposals.length}건 - 승인 화면에서 확인해 규칙으로 저장할 수 있습니다`);
   }
 
   // 이번 탐색에서 한 페이지도 관측되지 않은 템플릿(예: Scope 제외 패턴에 새로 걸린 경로)의
@@ -896,7 +936,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
     if (mergedByPattern.has(t.pathPattern)) continue;
     const deactivated = repo.deactivateAllInstances(t.id);
     if (deactivated > 0) {
-      log(`미관측 템플릿 인스턴스 비활성: ${t.semanticName} (${t.pathPattern}) ${deactivated}건 — 범위 제외 또는 소실`);
+      log(`미관측 템플릿 인스턴스 비활성: ${t.semanticName} (${t.pathPattern}) ${deactivated}건 - 범위 제외 또는 소실`);
     }
   }
 

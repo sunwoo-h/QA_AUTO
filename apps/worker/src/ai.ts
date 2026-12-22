@@ -5,6 +5,7 @@
  * - JSON 파싱 실패 시 1회 재시도, 그래도 실패하면 규칙 기반 리포트만 노출 (FR-7.4)
  */
 import Anthropic from '@anthropic-ai/sdk';
+import { createAiClient } from './ai-client.js';
 import { chromium } from 'playwright';
 import { ALLOWED_L4_ACTIONS, GT_CATALOG, validateCheckScenarios, type CheckScenarios, type Finding } from '@oneweb-qa/shared';
 import type { WorkerDeps } from './deps.js';
@@ -61,7 +62,7 @@ export async function generateAISummaries(deps: WorkerDeps, runId: string): Prom
   if (!process.env.ANTHROPIC_API_KEY) {
     repo.upsertSummary({ runId, audience: 'BUSINESS', status: 'SKIPPED' });
     repo.upsertSummary({ runId, audience: 'JIRA_DRAFT', status: 'SKIPPED' });
-    log('ANTHROPIC_API_KEY 미설정 — AI 요약 스킵 (규칙 기반 리포트는 정상 제공)');
+    log('ANTHROPIC_API_KEY 미설정 - AI 요약 스킵 (규칙 기반 리포트는 정상 제공)');
     return;
   }
 
@@ -118,7 +119,7 @@ export async function generateAISummaries(deps: WorkerDeps, runId: string): Prom
   repo.upsertSummary({ runId, audience: 'BUSINESS', status: 'PENDING' });
   repo.upsertSummary({ runId, audience: 'JIRA_DRAFT', status: 'PENDING' });
 
-  const client = new Anthropic();
+  const client = createAiClient();
   const context = {
     site: profile?.name ?? '',
     baseUrl: profile?.baseUrl ?? '',
@@ -158,7 +159,8 @@ export async function generateAISummaries(deps: WorkerDeps, runId: string): Prom
         '각 문제에는 urgency(1=긴급, 2=높음, 3=일반)가 부여되어 있다. ' +
         'overview·byArea·recommendations는 urgency 1과 2 항목 위주로 작성하고, ' +
         'urgency 3 항목은 개별 나열하지 말고 전체 건수와 성격을 한 문장으로만 집계해 언급해라. ' +
-        '기술 용어를 비전문가가 이해할 수 있는 쉬운 한국어 문장으로 변환하고, 반드시 유효한 JSON만 출력해라.',
+        '기술 용어를 비전문가가 이해할 수 있는 쉬운 한국어 문장으로 변환하고, 반드시 유효한 JSON만 출력해라. ' +
+        '문장에 긴 줄표(U+2014) 기호를 쓰지 말고 쉼표나 마침표로 끊어 써라.',
       user: `다음 QA 실행 결과를 바탕으로 아래 JSON 스키마에 맞는 비즈니스 요약을 작성해라. 긴급도가 높은 문제 위주로 요약해라.\n스키마:\n${businessSchemaHint}\n\n입력 데이터:\n${JSON.stringify(context, null, 2)}`,
     });
     // verdict 변조 검증 (FR-7.5, AC-9): 집계 수치가 원본과 일치해야 함
@@ -170,7 +172,7 @@ export async function generateAISummaries(deps: WorkerDeps, runId: string): Prom
       counts.needsReview !== verdictCounts.needsReview ||
       counts.pass !== verdictCounts.pass
     ) {
-      throw new Error('verdict 집계 불일치 — AI 출력 검증 실패 (FR-7.5)');
+      throw new Error('verdict 집계 불일치 - AI 출력 검증 실패 (FR-7.5)');
     }
     repo.upsertSummary({ runId, audience: 'BUSINESS', status: 'DONE', content: business, model: modelId() });
     emit({ type: 'summary.done', runId, audience: 'BUSINESS' });
@@ -281,7 +283,7 @@ export async function suggestTemplateNames(args: {
 }): Promise<Record<string, string> | null> {
   if (!process.env.ANTHROPIC_API_KEY || args.items.length === 0) return null;
   try {
-    const client = new Anthropic();
+    const client = createAiClient();
     const system =
       '너는 웹사이트 QA 도구의 페이지 유형 인벤토리에 붙일 짧은 한국어 이름을 짓는다.\n' +
       '- 경로 패턴과 페이지 제목 표본을 보고 그 유형이 "어떤 페이지"인지 2~5어절 한국어 명사구로 짓는다 (예: "모델 상세 페이지", "서비스 예약 신청", "차량 갤러리")\n' +
@@ -327,19 +329,19 @@ export async function translateGtDictionary(args: {
 }): Promise<{ dictionary: Record<string, string[]> | null; error?: string }> {
   if (!process.env.ANTHROPIC_API_KEY) return { dictionary: null, error: 'ANTHROPIC_API_KEY 미설정' };
   try {
-    const client = new Anthropic();
+    const client = createAiClient();
     const system =
       '너는 자동차 브랜드 웹사이트 QA 도구의 다국어 판단 사전을 만든다.\n' +
       '각 페이지 유형(Global Template)의 영어 어휘를 대상 언어로 번역하라.\n' +
       '이 어휘는 페이지 제목·소제목과 대조해 유형을 판정하는 데 쓰이므로, 정밀도가 최우선이다.\n' +
       '규칙:\n' +
       `- 대상 언어: ${args.locale} (해당 국가 자동차 웹사이트의 실제 표기)\n` +
-      '- 각 영어 어휘의 가장 정확한 번역 1개만 제시하라 (유의어 남발 금지 — 흔한 단어는 오판을 만든다)\n' +
+      '- 각 영어 어휘의 가장 정확한 번역 1개만 제시하라 (유의어 남발 금지 - 흔한 단어는 오판을 만든다)\n' +
       '- **그 유형에서만 쓰이는 변별력 있는 표현만** 넣어라. 여러 유형·일반 페이지에 흔히 등장하는 단어\n' +
       '  (예: "정보", "서비스", "안내", "더보기", "자세히", 화폐 단위, "부터/from")는 절대 넣지 마라\n' +
       '- 2어절 이상의 구체적 구문을 선호하라 (단일 일반명사는 오매칭 위험이 크다)\n' +
       '- 영어 원문은 포함하지 마라 (영어 시드는 시스템이 별도 유지)\n' +
-      '- 확신 없으면 그 유형은 비워라 — 적게 넣는 것이 항상 낫다\n' +
+      '- 확신 없으면 그 유형은 비워라 - 적게 넣는 것이 항상 낫다\n' +
       '- 출력은 코드펜스 없이 순수 JSON만: {"dictionary": {"<typeId>": ["현지어1", ...]}}';
     const user =
       `사이트: ${args.siteName}\n유형별 영어 어휘:\n` +
@@ -407,11 +409,11 @@ export async function suggestGtTypes(args: {
     .join('\n');
   const system =
     '너는 자동차 브랜드 웹사이트의 페이지를 Global Template(GT) 유형으로 분류한다.\n' +
-    '페이지의 언어·레이아웃이 아니라 "기능"으로 판단한다 — 시승 페이지는 어느 언어든 예약 폼이 있고, 딜러 찾기는 검색/지도가 있다.\n\n' +
+    '페이지의 언어·레이아웃이 아니라 "기능"으로 판단한다 - 시승 페이지는 어느 언어든 예약 폼이 있고, 딜러 찾기는 검색/지도가 있다.\n\n' +
     'GT 유형 목록 (이 목록의 정의에 정확히 부합할 때만 typeId를 부여한다):\n' + catalogDesc + '\n\n' +
-    '다음은 GT가 아니다 — 해당하면 반드시 typeId를 null로 하고 localCategory에 기재하라:\n' +
+    '다음은 GT가 아니다 - 해당하면 반드시 typeId를 null로 하고 localCategory에 기재하라:\n' +
     '- lead-form: 견적/오퍼 요청(Request Offer), 서비스·정비 예약(Book a Service), 상담 신청 등 리드 수집 폼\n' +
-    '  (주의: 폼이 있다고 Contact Us가 아니다 — Contact Us는 일반 고객 문의 창구만 해당)\n' +
+    '  (주의: 폼이 있다고 Contact Us가 아니다 - Contact Us는 일반 고객 문의 창구만 해당)\n' +
     '- used-cars: 중고차/인증중고차 관련 페이지\n' +
     '- finance: 금융/리스/할부 계산기·상품 안내 (목록이 있어도 PLP가 아니다)\n' +
     '- business-fleet: 법인/플릿/B2B/상용(PBV 솔루션 포함) 사업 페이지\n' +
@@ -422,14 +424,14 @@ export async function suggestGtTypes(args: {
     '판정 규칙:\n' +
     '- "가장 비슷한 유형"을 고르지 마라. 정의에 정확히 부합하지 않으면 null + localCategory가 정답이다.\n' +
     '- reason은 반드시 그 항목의 시그널(제목·CTA·폼)이나 URL에서 인용한 구체적 단서를 포함한 한국어 한 문장으로 쓴다.\n' +
-    '  서로 다른 항목에 동일하거나 유사한 reason 문구를 반복하는 것을 금지한다 — 항목마다 개별적으로 판단하라.\n' +
+    '  서로 다른 항목에 동일하거나 유사한 reason 문구를 반복하는 것을 금지한다 - 항목마다 개별적으로 판단하라.\n' +
     '- 시그널이 없는 항목(note에 "시그널 없음" 표기)은 URL 경로에 명백한 단서가 있을 때만 typeId를 부여하고, 아니면 null로 하라.\n' +
     '- 확신이 높으면 confidence "high", 조금이라도 애매하면 "low".\n' +
     '- 출력은 코드펜스·설명 없이 순수 JSON만:\n' +
     '  {"suggestions": {"<pathPattern>": {"typeId": "...또는 null", "localCategory": "...(typeId가 null일 때)", "confidence": "high|low", "reason": "..."}}}';
 
   try {
-    const client = new Anthropic();
+    const client = createAiClient();
     const result: Record<string, GtAiSuggestion> = {};
     for (let i = 0; i < Math.min(args.items.length, 96); i += GT_AI_BATCH_SIZE) {
       const batch = args.items.slice(i, i + GT_AI_BATCH_SIZE);
@@ -466,7 +468,7 @@ export async function suggestGtTypes(args: {
 
 /* ================= AI 검사 시나리오 초안 (FR-7 확장) =================
    사용자의 한국어 요청 + 대표 페이지에서 관찰한 "실제 화면 텍스트"를 근거로
-   checkScenarios 초안을 생성한다. 판정 규칙 자체는 만들지 않는다 — 어디까지나
+   checkScenarios 초안을 생성한다. 판정 규칙 자체는 만들지 않는다 - 어디까지나
    폼에 채워질 초안이며, 스키마 검증을 통과해야 하고 최종 저장은 사람이 한다. */
 
 // 페이지에서 실제 관찰된 텍스트 수집 — 초안의 targetText가 실제 화면 문구와 일치하도록 근거 제공
@@ -524,7 +526,7 @@ export async function generateScenarioDraft(args: {
   locale: string;
 }): Promise<ScenarioDraftResult> {
   if (!process.env.ANTHROPIC_API_KEY) {
-    throw new Error('ANTHROPIC_API_KEY가 설정되지 않았습니다 — .env에 키를 넣고 서버를 재시작해 주세요.');
+    throw new Error('ANTHROPIC_API_KEY가 설정되지 않았습니다 - .env에 키를 넣고 서버를 재시작해 주세요.');
   }
 
   // ① 대표 페이지에서 실제 화면 텍스트 수집 (실패해도 초안 생성은 계속)
@@ -548,7 +550,7 @@ export async function generateScenarioDraft(args: {
   }
 
   // ② 스키마 강제 프롬프트로 초안 생성 → 스키마 검증 실패 시 오류를 알려주고 1회 재시도
-  const client = new Anthropic();
+  const client = createAiClient();
   const schemaHint = `{
   "L2": [{ "checkId": "이름(영문 슬러그)", "targetText": "화면에 보이는 문구" 또는 "selector": "CSS 셀렉터", "required": true|false }],
   "L3": [{ "checkId": "...", "targetText"|"selector": "...", "rule": "currency:EUR|currency:USD|currency:KRW|currency:GBP|notEmpty" }],
@@ -557,13 +559,13 @@ export async function generateScenarioDraft(args: {
   const system =
     '너는 웹 QA 검사 시나리오 초안을 만드는 보조 도구다. 반드시 유효한 JSON 객체만 출력해라. ' +
     '규칙: (1) 사용자가 요청한 검사만 만들고 요청하지 않은 검사는 추가하지 마라. ' +
-    '(2) 대상 지정은 가능하면 targetText를 쓰고, "페이지에서 관찰된 텍스트" 목록에 있는 문자열을 정확히 그대로 사용해라 — 사용자가 한국어로 지칭해도 실제 화면 문구가 외국어면 그 외국어 문구를 써라. ' +
+    '(2) 대상 지정은 가능하면 targetText를 쓰고, "페이지에서 관찰된 텍스트" 목록에 있는 문자열을 정확히 그대로 사용해라 - 사용자가 한국어로 지칭해도 실제 화면 문구가 외국어면 그 외국어 문구를 써라. ' +
     '(3) 관찰 목록에 없는 대상은 사용자의 표현을 targetText로 쓰되 추측 셀렉터를 지어내지 마라. ' +
     '(4) 허용된 action 외에는 절대 사용 금지 (입력·제출류는 스키마에 없다). ' +
     '(5) 필요 없는 최상위 키(L2/L3/L4)는 아예 생략해라.';
   const contextBlock = pageContext
-    ? `\n\n페이지에서 관찰된 텍스트 (실제 화면 문구 — targetText는 여기서 골라라):\n- 클릭 가능한 요소: ${JSON.stringify(pageContext.clickables)}\n- 제목: ${JSON.stringify(pageContext.headings)}\n- 가격 표기 예: ${JSON.stringify(pageContext.prices)}`
-    : '\n\n(페이지 관찰 데이터 없음 — 사용자 표현을 targetText로 사용)';
+    ? `\n\n페이지에서 관찰된 텍스트 (실제 화면 문구 - targetText는 여기서 골라라):\n- 클릭 가능한 요소: ${JSON.stringify(pageContext.clickables)}\n- 제목: ${JSON.stringify(pageContext.headings)}\n- 가격 표기 예: ${JSON.stringify(pageContext.prices)}`
+    : '\n\n(페이지 관찰 데이터 없음 - 사용자 표현을 targetText로 사용)';
 
   let lastErrors = '';
   for (let attempt = 0; attempt < 2; attempt++) {

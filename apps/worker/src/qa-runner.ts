@@ -22,12 +22,15 @@ import { executePageQA } from './checks.js';
 import { installSafeguards } from './safeguard.js';
 import { runLinkChecks } from './linkcheck.js';
 import { runChromeCheck } from './chrome-check.js';
-import { normalizeUrl, stableHash } from '@oneweb-qa/shared';
+import { runRegionGuideCheck, type GuideRegion } from './guide-region.js';
+import { normalizeUrl, pickRepresentatives, stableHash } from '@oneweb-qa/shared';
 
 export interface SamplingOverride {
   templateId: string;
   samplingStrategy: 'ALL' | 'SAMPLE_N';
   sampleSize?: number;
+  /** 프로덕트 가이드(AI) 검사를 유형의 대표 페이지에만 할지, 검사 대상 전부에 할지 */
+  guideSampling?: 'REPRESENTATIVE' | 'ALL';
 }
 
 /** 작업 워치독: 한 페이지 검사가 이 시간을 넘기면 강제 실패 처리하고 다음으로 넘어간다.
@@ -59,17 +62,34 @@ export async function runQa(
 
   // ---- AI 가이드 검사 준비: 바인딩된 가이드 원문을 실행 시작 시 1회 로드 ----
   // (같은 런의 모든 페이지가 같은 가이드 버전을 기준으로 판정되도록 — 중간 문서 수정 무영향)
+  const emitGuide = (message: string, url?: string) => emit({ type: 'guide.progress', runId, message, ...(url ? { url } : {}) });
+  if (profile.guideBindings?.length) emitGuide(`가이드 문서 불러오는 중 - 연결된 가이드 ${profile.guideBindings.length}개`);
   const guideByBinding = profile.guideBindings?.length
     ? await loadGuideDocs(profile.guideBindings, deps.storageDir, log)
     : new Map<GuideBinding, GuideDoc[]>();
   if (guideByBinding.size > 0) {
     const total = [...guideByBinding.values()].reduce((a, d) => a + d.length, 0);
+    emitGuide(`가이드 문서 ${total}건 로드 완료 (${[...guideByBinding.keys()].map((b) => b.label).join(', ')}) - 연결된 페이지 유형에서 프로덕트 가이드 검사를 수행합니다`);
     log(`프로덕트 가이드 검사 활성: 바인딩 ${guideByBinding.size}개 · 가이드 문서 ${total}건 로드 (${[...guideByBinding.values()].flat().map((d) => d.source).join(', ')})`);
   }
   /** 이 템플릿에 적용할 가이드 문서들 (없으면 AI_GUIDE 미실행) */
-  const guideDocsFor = (template: PageTemplate): GuideDoc[] => {
+  /** 펼쳐서 검사할 영역 판별 — 가이드 이름과 대표 문서 제목에서 읽는다. 어느 쪽인지 알 수 없으면 두 영역 모두에 쓴다. */
+  const regionsOf = (b: GuideBinding, docs: GuideDoc[]): GuideRegion[] => {
+    const name = `${b.label} ${docs[0]?.title ?? ''}`;
+    if (/footer|푸터/i.test(name)) return ['footer'];
+    if (/header|gnb|utility|헤더/i.test(name)) return ['header'];
+    return ['header', 'footer'];
+  };
+  const guideDocsFor = (template: PageTemplate, scope: 'page' | GuideRegion = 'page'): GuideDoc[] => {
     const out: GuideDoc[] = [];
-    for (const [b, docs] of guideByBinding) if (matchesBinding(template.pathPattern, b)) out.push(...docs);
+    const seen = new Set<string>();
+    for (const [b, docs] of guideByBinding) {
+      const mode = b.scope === 'header' ? 'interactive' : b.scope ?? 'both';
+      if (scope === 'page' ? mode === 'interactive' : mode === 'page' || !regionsOf(b, docs).includes(scope)) continue;
+      if (!matchesBinding(template.pathPattern, b)) continue;
+      // 같은 문서가 여러 바인딩에 걸려도 한 번만 (문서 1건 = AI 호출 1회)
+      for (const d of docs) if (!seen.has(d.source)) { seen.add(d.source); out.push(d); }
+    }
     return out;
   };
 
@@ -112,6 +132,37 @@ export async function runQa(
     for (const instance of instances) {
       const job = repo.createJob(runId, instance.id);
       jobPlans.push({ job, instance, template });
+    }
+  }
+
+  // ---- 프로덕트 가이드 검사 대상: 유형별 대표 페이지 선정 ----
+  // 같은 유형의 페이지가 많으면(차량별 구성 화면 등) 전부를 AI로 검사하는 대신, 탐색 때 모아 둔 화면 요소 목록으로
+  // "유형에 나타나는 모든 요소를 한 번씩 포함하는 최소한의 페이지"를 골라 그 페이지에만 가이드 검사를 한다.
+  // 규칙 기반 검사(L0~L4)는 영향받지 않고 검사 대상 전부에서 그대로 돈다.
+  const guideSkip = new Set<string>(); // 가이드 검사를 하지 않는 인스턴스 id
+  const representativeInfo = new Map<string, { total: number; chosen: number; templateName: string }>(); // 템플릿 id → 표시용
+  if (!deep) {
+    const byTemplate = new Map<string, typeof jobPlans>();
+    for (const p of jobPlans) byTemplate.set(p.template.id, [...(byTemplate.get(p.template.id) ?? []), p]);
+    for (const [tid, plans] of byTemplate) {
+      const template = plans[0].template;
+      if (plans.length < 2 || guideDocsFor(template).length === 0) continue;
+      const mode = overrideMap.get(tid)?.guideSampling ?? template.guideSampling ?? 'REPRESENTATIVE';
+      if (mode === 'ALL') continue;
+      const pick = pickRepresentatives(plans.map((p) => ({ id: p.instance.id, url: p.instance.normalizedUrl, features: p.instance.structureFeatures })));
+      if (!pick) {
+        // 화면 요소 목록이 없는 옛 탐색 결과: 전부 검사하면 비용이 페이지 수만큼 늘어나므로 한 페이지만 검사하고 알린다
+        const first = [...plans].sort((a, b) => stableHash(a.instance.normalizedUrl) - stableHash(b.instance.normalizedUrl))[0];
+        for (const p of plans) if (p !== first) guideSkip.add(p.instance.id);
+        representativeInfo.set(tid, { total: plans.length, chosen: 1, templateName: template.semanticName });
+        deps.log(`프로덕트 가이드 대표 선정: ${template.semanticName} - 화면 요소 정보가 없어 1개만 검사합니다 (다시 탐색하면 대표를 제대로 고릅니다)`);
+        continue;
+      }
+      const chosen = new Set(pick.chosen);
+      for (const p of plans) if (!chosen.has(p.instance.id)) guideSkip.add(p.instance.id);
+      representativeInfo.set(tid, { total: plans.length, chosen: chosen.size, templateName: template.semanticName });
+      deps.log(`프로덕트 가이드 대표 선정: ${template.semanticName} - ${plans.length}개 중 ${chosen.size}개 (화면 요소 ${pick.totalFeatures}가지를 모두 포함)`);
+      emitGuide(`${template.semanticName}: ${plans.length}개 페이지 중 대표 ${chosen.size}개만 가이드 검사 (화면 요소 ${pick.totalFeatures}가지를 모두 포함하는 최소 조합)`);
     }
   }
 
@@ -170,6 +221,38 @@ export async function runQa(
         await runChromeCheck({ deps, runId, browser, profile, representative });
       } catch (err) {
         log(`공통 영역 검사 오류(무시하고 계속): ${(err as Error).message.slice(0, 300)}`);
+      }
+    }
+
+    // ---- 펼쳐서 검사하는 공통 영역(헤더·푸터) 프로덕트 가이드 검사: 영역별 Run당 1회 (정밀 재검사 제외) ----
+    // 페이지 단위 가이드 검사는 정적 화면만 보므로, 호버·클릭해야 보이는 내용은 여기서 한 번만 펼쳐 검사한다.
+    // 대상: 그 영역의 가이드가 연결된 유형의 페이지 중 시작 URL(없으면 첫 페이지), 그 유형에 연결된 가이드 문서 기준.
+    if (!deep && guideByBinding.size > 0) {
+      for (const region of ['header', 'footer'] as GuideRegion[]) {
+        if (repo.getRun(runId)?.status === 'CANCELED') break;
+        const guidePlans = jobPlans.filter((p) => guideDocsFor(p.template, region).length > 0);
+        if (guidePlans.length === 0) continue;
+        let target = guidePlans[0];
+        try {
+          const startNorm = normalizeUrl(run.startUrls[0] ?? '', profile.paramRules);
+          target = guidePlans.find((p) => p.instance.normalizedUrl === startNorm) ?? target;
+        } catch {
+          /* 시작 URL 정규화 실패 시 첫 대상 사용 */
+        }
+        const usage = await runRegionGuideCheck({
+          region,
+          deps,
+          runId,
+          browser,
+          profile,
+          instance: target.instance,
+          docs: guideDocsFor(target.template, region),
+        });
+        if (usage) {
+          guideTokens.inputTokens += usage.inputTokens;
+          guideTokens.outputTokens += usage.outputTokens;
+          guideTokens.calls += usage.calls;
+        }
       }
     }
 
@@ -257,9 +340,12 @@ export async function runQa(
       }
       const started = Date.now();
       // 호출 시점에 env를 읽는다 (ESM import가 dotenv보다 먼저 평가되므로 모듈 상수로 캡처 금지)
-      const planGuideDocs = guideDocsFor(plan.template);
-      // AI 가이드 판정은 H-Chat 왕복(추론 포함)이 수 분 걸릴 수 있어 워치독을 연장한다
-      const watchdogMs = (Number(process.env.QA_JOB_WATCHDOG_MS ?? '') || JOB_WATCHDOG_MS) + (planGuideDocs.length ? 4 * 60_000 : 0);
+      const planGuideDocs = guideSkip.has(plan.instance.id) ? [] : guideDocsFor(plan.template);
+      // AI 가이드 판정은 문서 1건당 H-Chat 호출 1회(3개씩 병렬)라 문서 수에 비례해 걸린다 — 워치독을 그만큼 연장
+      const watchdogMs =
+        (Number(process.env.QA_JOB_WATCHDOG_MS ?? '') || JOB_WATCHDOG_MS) +
+        // + 섹션 안 조작 탐색(전 요소를 눌러 보므로 최대 8분)
+        (planGuideDocs.length ? 12 * 60_000 + Math.ceil(planGuideDocs.length / 3) * 90_000 : 0);
       // 잡마다 독립 컨텍스트: 격리 + L4 Trace가 컨텍스트 단위이기 때문
       const context = await browser!.newContext({
         userAgent: QA_USER_AGENT,
@@ -285,6 +371,8 @@ export async function runQa(
           overlaySeenTexts,
           deepMode: deep,
           guideDocs: planGuideDocs,
+          guideRepresentative: planGuideDocs.length ? representativeInfo.get(plan.template.id) : undefined,
+          onGuideProgress: (message) => emitGuide(message, plan.instance.normalizedUrl),
         });
         // 워치독 발동 시 finally의 context.close()로 걸린 페이지가 정리되며 이 프로미스가
         // 뒤늦게 거부될 수 있다 — unhandledRejection이 되지 않도록 미리 흡수해 둔다.
@@ -318,7 +406,7 @@ export async function runQa(
         if (result.guideUsage) {
           guideTokens.inputTokens += result.guideUsage.inputTokens;
           guideTokens.outputTokens += result.guideUsage.outputTokens;
-          guideTokens.calls++;
+          guideTokens.calls += result.guideUsage.calls;
           log(`프로덕트 가이드 판정 토큰 (${plan.instance.normalizedUrl.slice(0, 60)}): 입력 ${result.guideUsage.inputTokens.toLocaleString()} · 출력 ${result.guideUsage.outputTokens.toLocaleString()}`);
         }
         repo.updateJob(plan.job.id, {
@@ -340,7 +428,7 @@ export async function runQa(
             durationMs: Date.now() - started,
             retryCount: attempt,
             error: isWatchdog
-              ? '작업 시간 초과(워치독) — 페이지가 응답하지 않아 이 페이지만 건너뛰었습니다'
+              ? '작업 시간 초과(워치독) - 페이지가 응답하지 않아 이 페이지만 건너뛰었습니다'
               : message,
           });
           if (isWatchdog) return;

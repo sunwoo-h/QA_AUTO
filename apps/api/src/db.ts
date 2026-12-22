@@ -163,4 +163,13 @@ function migrate(db: Database.Database) {
   if (!runCols.some((c) => c.name === 'deep_target')) {
     db.exec(`ALTER TABLE runs ADD COLUMN deep_target TEXT`);
   }
+  // 기존 DB 마이그레이션: 대표 페이지 선정 (페이지별 화면 요소 목록, 유형별 PG 검사 대상 설정)
+  const instanceCols = db.prepare(`PRAGMA table_info(page_instances)`).all() as { name: string }[];
+  if (!instanceCols.some((c) => c.name === 'structure_features')) {
+    db.exec(`ALTER TABLE page_instances ADD COLUMN structure_features TEXT`);
+  }
+  const templateCols = db.prepare(`PRAGMA table_info(page_templates)`).all() as { name: string }[];
+  if (!templateCols.some((c) => c.name === 'guide_sampling')) {
+    db.exec(`ALTER TABLE page_templates ADD COLUMN guide_sampling TEXT NOT NULL DEFAULT 'REPRESENTATIVE'`);
+  }
 }

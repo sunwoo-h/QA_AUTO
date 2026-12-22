@@ -3,14 +3,34 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSPr
 import type { AISummary, Finding, LinkCheck, PageTemplate, QAJob, Run, WebVitalMetric, WebVitalRating } from '@oneweb-qa/shared';
 import { WEB_VITAL_THRESHOLDS } from '@oneweb-qa/shared';
 import { api, subscribeRunEvents } from '../api';
-import { formatDate, navigate, StatusChip, VerdictBadge, VerdictLegend, VerdictStrip } from '../shared';
+import { formatDate, InfoTip, navigate, noDash, StatusChip, VerdictBadge, VerdictLegend, VerdictStrip } from '../shared';
 
 type TemplateRow = PageTemplate & {
   instanceCount: number;
   lostCount: number;
   isNew: boolean;
   sampleInstances: string[];
+  /** 프로덕트 가이드(본문 검사)가 연결된 유형인지 */
+  guideBound?: boolean;
+  /** 대표 페이지로 뽑히는 수 (가이드가 연결된 유형만) */
+  representativeCount?: number | null;
+  representativeFeatures?: number | null;
+  representativeUrls?: string[];
 };
+
+type ScopeMode = 'recommended' | 'full' | 'some';
+
+/** 검사 범위 선택에 따른 페이지 수: 기본 점검 수와 가이드 검사 수(가이드가 없는 유형은 null) */
+function scopeCounts(t: TemplateRow, sc: { mode: ScopeMode; size: number } | undefined): { pages: number; guide: number | null; guideUpTo: boolean } {
+  const mode = sc?.mode ?? 'recommended';
+  const pages = mode === 'some' ? Math.max(1, Math.min(sc?.size ?? 5, t.instanceCount)) : t.instanceCount;
+  if (!t.guideBound) return { pages, guide: null, guideUpTo: false };
+  const rep = t.instanceCount < 2 ? t.instanceCount : t.representativeCount ?? 1;
+  if (mode === 'full') return { pages, guide: pages, guideUpTo: false };
+  // 일부만: 뽑힌 N개 안에서 대표를 다시 고르므로 정확한 수는 실행 때 정해진다 (최대값만 표시)
+  if (mode === 'some') return { pages, guide: Math.min(pages, rep), guideUpTo: pages < t.instanceCount && rep > 1 };
+  return { pages, guide: rep, guideUpTo: false };
+}
 
 type FindingRow = Finding & { page: { url: string; semanticName: string; templateId: string } | null };
 
@@ -21,6 +41,7 @@ function formatFeedLine(event: Record<string, unknown>): string | null {
   if (event.type === 'linkcheck.progress') return `[링크 검사] ${event.done}/${event.total}`;
   if (event.type === 'chrome.check')
     return `[공통 영역] 헤더·메뉴·푸터 목적지 ${event.checked}개 확인 (메뉴 ${event.menus}개 펼침, 버튼 ${event.buttons ?? 0}개 클릭 확인) · 문제 ${event.issues}건`;
+  if (event.type === 'guide.progress') return `[프로덕트 가이드] ${event.message}${event.url ? ` · ${event.url}` : ''}`;
   return null;
 }
 
@@ -283,7 +304,7 @@ function DiscoveryProgress({ feed, run }: { feed: FeedEntry[]; run: Run }) {
     <div className="card">
       {waiting && (
         <div className="error-box" style={{ background: 'var(--warn-bg, #FFF6E0)', color: 'var(--ink, #171A21)', marginBottom: 12 }}>
-          <strong>레이트 리밋 대기 중 — {Math.floor(remainSec / 60)}분 {remainSec % 60}초 후 재개</strong>
+          <strong>레이트 리밋 대기 중 - {Math.floor(remainSec / 60)}분 {remainSec % 60}초 후 재개</strong>
           <div style={{ fontSize: 13, marginTop: 4 }}>
             대상 사이트가 요청 과다(HTTP 429)로 접속을 거부해, 차단이 길어지지 않도록 탐색을 잠시 멈춘 상태입니다 (백오프 {backoff?.count}/{backoff?.max}회).
             대기 중에는 진행 수치가 늘지 않으며, 시간이 지나면 자동으로 이어서 탐색합니다.
@@ -309,7 +330,7 @@ function DiscoveryProgress({ feed, run }: { feed: FeedEntry[]; run: Run }) {
 function LiveFeed({ feed }: { feed: FeedEntry[] }) {
   return (
     <div className="live-feed">
-      {feed.length === 0 ? <div>시작 대기 중…</div> : feed.slice(-40).map((e) => <div key={e.seq}>{e.text}</div>)}
+      {feed.length === 0 ? <div>시작 대기 중…</div> : feed.slice(-40).map((e) => <div key={e.seq}>{noDash(e.text)}</div>)}
     </div>
   );
 }
@@ -415,7 +436,7 @@ function GtClassificationPanel({ siteProfileId }: { siteProfileId: string }) {
           (res.learned.length > 0
             ? ` · 키워드 ${res.learned.length}개 학습됨 (${res.learned
                 .map((l) => `"${l.keyword}" → ${l.typeName}`)
-                .join(', ')}) — 다음부터는 모든 프로필에서 규칙으로 분류됩니다.`
+                .join(', ')}) - 다음부터는 모든 프로필에서 규칙으로 분류됩니다.`
             : ''),
       );
       setDrafts({});
@@ -463,7 +484,7 @@ function GtClassificationPanel({ siteProfileId }: { siteProfileId: string }) {
         <strong>Global Template(GT) 분류</strong>
         <span className="row">
           <button className="btn btn-sm" onClick={runAiClassify} disabled={aiRunning || data.unresolved === 0}
-            title="규칙이 분류하지 못한 유형만 AI가 페이지 시그널(제목·CTA·폼)로 판단합니다 — 사내망 필요">
+            title="규칙이 분류하지 못한 유형만 AI가 페이지 시그널(제목·CTA·폼)로 판단합니다 - 사내망 필요">
             {aiRunning ? <span className="spinner" aria-hidden="true" /> : null}
             {aiRunning ? ' AI 판정 중…' : `AI 보조 판정${data.unresolved ? ` (미분류 ${data.unresolved})` : ''}`}
           </button>
@@ -473,12 +494,12 @@ function GtClassificationPanel({ siteProfileId }: { siteProfileId: string }) {
         </span>
       </div>
       <p className="muted" style={{ margin: '4px 0 8px' }}>
-        탐색된 {data.total}개 URL을 페이지 콘텐츠 기준으로 분류했습니다 — GT <strong>{data.gt}</strong>개 ·
+        탐색된 {data.total}개 URL을 페이지 콘텐츠 기준으로 분류했습니다 - GT <strong>{data.gt}</strong>개 ·
         Local <strong>{data.local}</strong>개
         {(data.aiSuggested > 0 || data.confirmed > 0) && (
           <>
             {' '}(
-            {data.aiSuggested > 0 && <>AI 제안 {data.aiSuggested}개 — 확정 전까지 Local로 집계</>}
+            {data.aiSuggested > 0 && <>AI 제안 {data.aiSuggested}개 - 확정 전까지 Local로 집계</>}
             {data.aiSuggested > 0 && data.confirmed > 0 && ' · '}
             {data.confirmed > 0 && <>사람 확정 {data.confirmed}개</>}
             )
@@ -513,19 +534,19 @@ function GtClassificationPanel({ siteProfileId }: { siteProfileId: string }) {
             <span className="muted" style={{ fontSize: 12 }}>
               {dictInfo?.generatedAt
                 ? `현지어 사전 생성됨: ${new Date(dictInfo.generatedAt).toLocaleString('ko-KR')} (locale ${dictInfo.locale})`
-                : '현지어 사전이 아직 없습니다 — 영어 시드만으로 판정 중입니다. 비영어 마켓은 사전 생성을 권장합니다.'}
+                : '현지어 사전이 아직 없습니다 - 영어 시드만으로 판정 중입니다. 비영어 마켓은 사전 생성을 권장합니다.'}
             </span>
             <button
               className="btn btn-sm"
               disabled={dictGenerating}
-              title="기준표의 영어 어휘를 이 프로필 언어로 AI 번역·확장합니다 (1회 생성 후 캐시 — 사내망 필요)"
+              title="기준표의 영어 어휘를 이 프로필 언어로 AI 번역·확장합니다 (1회 생성 후 캐시 - 사내망 필요)"
               onClick={async () => {
                 setDictGenerating(true);
                 try {
                   const res = await api.post<{ types: number; terms: number }>(
                     `/api/site-profiles/${siteProfileId}/gt-dictionary/generate`,
                   );
-                  setAiMessage(`현지어 사전 생성 완료 — ${res.types}개 유형, ${res.terms}개 어휘`);
+                  setAiMessage(`현지어 사전 생성 완료 - ${res.types}개 유형, ${res.terms}개 어휘`);
                   api.get<GtDictInfo>(`/api/site-profiles/${siteProfileId}/gt-dictionary`).then(setDictInfo).catch(() => {});
                   load();
                 } catch (err) {
@@ -553,8 +574,8 @@ function GtClassificationPanel({ siteProfileId }: { siteProfileId: string }) {
                   <tr key={t.id}>
                     <td>{t.name}</td>
                     <td className="muted" style={{ fontSize: 12 }}>{t.seed.join(', ')}</td>
-                    <td style={{ fontSize: 12 }}>{t.localized.join(', ') || '—'}</td>
-                    <td style={{ fontSize: 12 }}>{t.learned.join(', ') || '—'}</td>
+                    <td style={{ fontSize: 12 }}>{t.localized.join(', ') || ' - '}</td>
+                    <td style={{ fontSize: 12 }}>{t.learned.join(', ') || ' - '}</td>
                   </tr>
                 ))}
               </tbody>
@@ -598,7 +619,7 @@ function GtClassificationPanel({ siteProfileId }: { siteProfileId: string }) {
                     <td>
                       <span
                         className="badge badge-muted"
-                        title={t.aiSuggestion ? `AI 제안: ${t.aiSuggestion.typeName} — ${t.aiSuggestion.reason}` : t.matched ?? undefined}
+                        title={t.aiSuggestion ? `AI 제안: ${t.aiSuggestion.typeName} - ${t.aiSuggestion.reason}` : t.matched ?? undefined}
                       >
                         {t.aiSuggestion
                           ? `AI 제안: ${t.aiSuggestion.typeName} (${t.aiSuggestion.confidence === 'high' ? '확신' : '추정'})`
@@ -723,7 +744,7 @@ function MergeProposals({ run }: { run: Run }) {
         다음 탐색부터 자동으로 묶입니다.
       </p>
       {saved ? (
-        <p className="muted" style={{ margin: 0 }}>저장되었습니다 — 다음 탐색부터 적용됩니다.</p>
+        <p className="muted" style={{ margin: 0 }}>저장되었습니다 - 다음 탐색부터 적용됩니다.</p>
       ) : (
         proposals.map((paths, i) => (
           <label key={i} className="row merge-proposal-row">
@@ -744,7 +765,11 @@ function MergeProposals({ run }: { run: Run }) {
 function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void }) {
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
-  const [sampling, setSampling] = useState<Record<string, { strategy: 'ALL' | 'SAMPLE_N'; size: number }>>({});
+  // 유형별 검사 범위 (선택 하나로 통합):
+  //  recommended 권장      - 기본 점검은 전체 페이지, 프로덕트 가이드 검사는 대표 페이지만
+  //  full        전부 정밀 - 기본 점검도 가이드 검사도 전체 페이지
+  //  some        일부만    - 기본 점검을 N개만, 가이드 검사는 그 안의 대표
+  const [scope, setScope] = useState<Record<string, { mode: ScopeMode; size: number }>>({});
   const [editingName, setEditingName] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
   const [saveSettings, setSaveSettings] = useState(true);
@@ -771,9 +796,13 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
       const active = rows.filter((t) => t.instanceCount > 0);
       setTemplates(active);
       setChecked(Object.fromEntries(active.map((t) => [t.id, true])));
-      setSampling(
+      // 저장된 설정을 통합 선택으로 옮긴다: N개 샘플링 → 일부만, 가이드 전체 → 전부 정밀, 그 밖은 권장
+      setScope(
         Object.fromEntries(
-          active.map((t) => [t.id, { strategy: t.samplingStrategy, size: t.sampleSize }]),
+          active.map((t) => {
+            const mode: ScopeMode = t.samplingStrategy === 'SAMPLE_N' ? 'some' : t.guideBound && t.guideSampling === 'ALL' ? 'full' : 'recommended';
+            return [t.id, { mode, size: t.sampleSize }];
+          }),
         ),
       );
     });
@@ -790,34 +819,42 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
     setSubmitting(true);
     try {
       const templateIds = templates.filter((t) => checked[t.id]).map((t) => t.id);
-      const samplingOverrides = templateIds.map((id) => ({
-        templateId: id,
-        samplingStrategy: sampling[id]?.strategy ?? 'ALL',
-        sampleSize: sampling[id]?.size ?? 5,
-      }));
+      const samplingOverrides = templateIds.map((id) => {
+        const sc = scope[id] ?? { mode: 'recommended' as ScopeMode, size: 5 };
+        return {
+          templateId: id,
+          samplingStrategy: sc.mode === 'some' ? ('SAMPLE_N' as const) : ('ALL' as const),
+          sampleSize: Math.max(1, sc.size),
+          guideSampling: sc.mode === 'full' ? ('ALL' as const) : ('REPRESENTATIVE' as const),
+        };
+      });
       await api.post(`/api/runs/${run.id}/approve`, { templateIds, samplingOverrides, saveSettings });
+      // 성공 시 버튼을 다시 풀지 않는다 — 화면이 검사 진행 화면으로 바뀔 때까지 잠가 중복 승인을 막는다
       onApproved();
     } catch (err) {
       setError((err as Error).message);
-    } finally {
       setSubmitting(false);
     }
   }
 
   const selectedCount = templates.filter((t) => checked[t.id]).length;
-  const pageEstimate = templates
-    .filter((t) => checked[t.id])
-    .reduce((sum, t) => {
-      const s = sampling[t.id];
-      return sum + (s?.strategy === 'SAMPLE_N' ? Math.min(s.size, t.instanceCount) : t.instanceCount);
-    }, 0);
+  const selected = templates.filter((t) => checked[t.id]);
+  const pageEstimate = selected.reduce((sum, t) => sum + scopeCounts(t, scope[t.id]).pages, 0);
+  const guideEstimate = selected.reduce((sum, t) => sum + (scopeCounts(t, scope[t.id]).guide ?? 0), 0);
+  const hasGuide = templates.some((t) => t.guideBound);
+  const setAllScope = (mode: ScopeMode) => setScope((cur) => Object.fromEntries(templates.map((t) => [t.id, { mode, size: cur[t.id]?.size ?? 5 }])));
 
   return (
     <div className="card">
       <div className="spread">
         <h3>검사 범위 승인</h3>
         <span className="muted">
-          페이지 유형 {selectedCount}/{templates.length}개 선택 · 검사 예정 약 <strong className="mono">{pageEstimate}</strong>페이지
+          페이지 유형 {selectedCount}/{templates.length}개 선택 · 기본 점검 <strong className="mono">{pageEstimate}</strong>페이지
+          {hasGuide && (
+            <>
+              {' '}· 프로덕트 가이드 검사 <strong className="mono">{guideEstimate}</strong>페이지
+            </>
+          )}
         </span>
       </div>
       <p className="muted" style={{ margin: '6px 0 14px' }}>
@@ -828,7 +865,7 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
         <div className="merge-proposals" style={{ padding: '10px 16px' }}>
           <strong>링크 오류 제외 모드로 탐색된 실행입니다</strong>
           <span className="muted">
-            {' '}— HTTP 오류(4xx/5xx) 페이지 {run.stats.excludedErrorPages ?? 0}건이 목록에서 제외되었습니다.
+            {' '} - HTTP 오류(4xx/5xx) 페이지 {run.stats.excludedErrorPages ?? 0}건이 목록에서 제외되었습니다.
             QA 검사 목적이라면 이 옵션을 끄고 재탐색해 주세요 (404 검사가 필요하므로).
           </span>
         </div>
@@ -836,7 +873,7 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
       {(run.stats.crawlFailures ?? 0) > 0 &&
         (run.stats.crawlFailures ?? 0) >= Math.max(5, (run.stats.crawlAttempts ?? 0) * 0.1) && (
           <div className="error-box">
-            탐색 중 페이지 로드 실패가 많았습니다 — 시도 {run.stats.crawlAttempts}회 중{' '}
+            탐색 중 페이지 로드 실패가 많았습니다 - 시도 {run.stats.crawlAttempts}회 중{' '}
             {run.stats.crawlFailures}회 실패
             {run.stats.sitemapSeeded !== undefined && <> (사이트맵 시드 {run.stats.sitemapSeeded}건)</>}.
             대상 사이트의 자동화 차단(WAF)일 수 있으니, 안전장치의 요청 간 지연을 늘려 재탐색을 권장합니다.
@@ -845,6 +882,11 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
       <GtClassificationPanel siteProfileId={run.siteProfileId} />
       <MergeProposals run={run} />
 
+      <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginBottom: 8, fontSize: 12 }}>
+        <span className="muted">검사 범위 한 번에 바꾸기</span>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAllScope('recommended')}>전체 권장</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAllScope('full')}>전체 전부 정밀</button>
+      </div>
       <table className="table">
         <thead>
           <tr>
@@ -852,7 +894,10 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
             <th>페이지 명칭</th>
             <th>URL 패턴</th>
             <th>페이지 수</th>
-            <th>샘플링</th>
+            <th>
+              검사 범위{' '}
+              <InfoTip text="권장: 기본 점검(접속·오류·이미지 등)은 모든 페이지에서 하고, 프로덕트 가이드 검사는 화면 구성이 서로 다른 대표 페이지에서만 합니다. 전부 정밀: 가이드 검사도 모든 페이지에서 합니다(시간과 AI 비용이 페이지 수만큼 늘어납니다). 일부만: 정한 개수의 페이지만 검사합니다." />
+            </th>
             <th>페이지 구분 파라미터</th>
             <th></th>
           </tr>
@@ -909,37 +954,52 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
                 </button>
               </td>
               <td>
-                <span className="row">
-                  <select
-                    className="input"
-                    style={{ width: 90 }}
-                    value={sampling[t.id]?.strategy ?? 'ALL'}
-                    onChange={(e) =>
-                      setSampling((s) => ({
-                        ...s,
-                        [t.id]: { strategy: e.target.value as 'ALL' | 'SAMPLE_N', size: s[t.id]?.size ?? 5 },
-                      }))
-                    }
-                  >
-                    <option value="ALL">전수</option>
-                    <option value="SAMPLE_N">N개</option>
-                  </select>
-                  {sampling[t.id]?.strategy === 'SAMPLE_N' && (
-                    <input
-                      type="number"
-                      min={1}
-                      className="input mono"
-                      style={{ width: 64 }}
-                      value={sampling[t.id]?.size ?? 5}
-                      onChange={(e) =>
-                        setSampling((s) => ({
-                          ...s,
-                          [t.id]: { strategy: 'SAMPLE_N', size: Number(e.target.value) },
-                        }))
-                      }
-                    />
-                  )}
-                </span>
+                {(() => {
+                  const sc = scope[t.id] ?? { mode: 'recommended' as ScopeMode, size: 5 };
+                  const n = scopeCounts(t, sc);
+                  return (
+                    <span className="row" style={{ flexWrap: 'nowrap', gap: 8 }}>
+                      <select
+                        className="input"
+                        style={{ width: 112 }}
+                        value={sc.mode}
+                        onChange={(e) => setScope((cur) => ({ ...cur, [t.id]: { mode: e.target.value as ScopeMode, size: cur[t.id]?.size ?? 5 } }))}
+                        aria-label={`${t.semanticName} 검사 범위`}
+                      >
+                        <option value="recommended">권장</option>
+                        {t.guideBound && t.instanceCount >= 2 && <option value="full">전부 정밀</option>}
+                        {t.instanceCount >= 2 && <option value="some">일부만</option>}
+                      </select>
+                      {sc.mode === 'some' && (
+                        <input
+                          type="number"
+                          min={1}
+                          max={t.instanceCount}
+                          className="input mono"
+                          style={{ width: 64 }}
+                          // 0은 "입력 중 빈칸": 지우는 동안 1을 강제로 채우지 않고, 칸을 벗어날 때 1로 되돌린다
+                          value={sc.size > 0 ? sc.size : ''}
+                          onChange={(e) => {
+                            const v = Math.floor(Number(e.target.value));
+                            const size = e.target.value === '' || !Number.isFinite(v) || v < 1 ? 0 : Math.min(v, t.instanceCount);
+                            setScope((cur) => ({ ...cur, [t.id]: { mode: 'some', size } }));
+                          }}
+                          onBlur={() => setScope((cur) => ((cur[t.id]?.size ?? 0) > 0 ? cur : { ...cur, [t.id]: { mode: 'some', size: 1 } }))}
+                          aria-label={`${t.semanticName} 검사할 페이지 수`}
+                        />
+                      )}
+                      <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                        {n.pages}개 점검
+                        {n.guide !== null && (
+                          <>
+                            {' '}· 가이드 {n.guideUpTo ? '최대 ' : ''}
+                            {n.guide}개
+                          </>
+                        )}
+                      </span>
+                    </span>
+                  );
+                })()}
               </td>
               <td>
                 {t.identityParams.length > 0 ? (
@@ -967,6 +1027,11 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
                       {(instanceUrls[t.id] as string[]).map((url) => (
                         <div key={url}>
                           <a href={url} target="_blank" rel="noreferrer">{url}</a>
+                          {(t.representativeUrls ?? []).includes(url) && (
+                            <span className="badge badge-muted" style={{ marginLeft: 8 }} title="프로덕트 가이드 검사를 받는 대표 페이지입니다 (권장 범위일 때)">
+                              가이드 검사 대표
+                            </span>
+                          )}
                         </div>
                       ))}
                       {(instanceUrls[t.id] as string[]).length === 0 && <div className="muted">URL 없음</div>}
@@ -1011,6 +1076,10 @@ function RunningView({ run, feed }: { run: Run; feed: FeedEntry[] }) {
     }
   }, [run.stats.jobsDone]);
 
+  // 지금 프로덕트 가이드 검사 중이면 진행 문구를 진행률 아래에 바로 보여준다 (로그를 펼치지 않아도 보이게)
+  const lastEntry = feed[feed.length - 1];
+  const lastGuide = lastEntry?.type === 'guide.progress' && !/검사 (완료|실패|건너뜀)/.test(lastEntry.text) ? lastEntry : null;
+
   let etaText: string | null = null;
   const samples = samplesRef.current;
   if (samples.length >= 2) {
@@ -1034,8 +1103,16 @@ function RunningView({ run, feed }: { run: Run; feed: FeedEntry[] }) {
           <div className="progress-fill" style={{ width: `${pct}%` }} />
         </div>
         <div className="progress-caption">
-          {run.stats.jobsDone}/{run.stats.jobsTotal} 페이지 완료 ({pct}%) · 예상 남은 시간: {etaText ?? '계산 중…'}
+          {run.stats.jobsTotal
+            ? `${run.stats.jobsDone}/${run.stats.jobsTotal} 페이지 완료 (${pct}%) · 예상 남은 시간: ${etaText ?? '계산 중…'}`
+            : '검사 준비 중… (프로덕트 가이드 문서 로드 등)'}
         </div>
+        {lastGuide && (
+          <div className="progress-caption" style={{ marginTop: 4 }}>
+            <span className="spinner" aria-hidden="true" style={{ marginRight: 6 }} />
+            {noDash(lastGuide.text)}
+          </div>
+        )}
       </div>
       <LogToggle feed={feed} />
     </div>
@@ -1092,7 +1169,7 @@ function ErrorJobsNotice({ runId }: { runId: string }) {
           {errorJobs.map((j) => (
             <div key={j.id}>
               {j.url ? <a href={j.url} target="_blank" rel="noreferrer">{j.url}</a> : '(URL 없음)'}
-              <span className="muted"> — {j.error ?? '원인 미상'}</span>
+              <span className="muted"> - {j.error ?? '원인 미상'}</span>
             </div>
           ))}
         </div>
@@ -1171,7 +1248,7 @@ function CanceledView({ run }: { run: Run }) {
     <>
       <div className="card" style={{ padding: '12px 20px' }}>
         <strong>중간에 취소된 실행입니다</strong>
-        <span className="muted"> — 취소 전까지 검사를 마친 {done}개 페이지의 결과를 보여드립니다.</span>
+        <span className="muted"> - 취소 전까지 검사를 마친 {done}개 페이지의 결과를 보여드립니다.</span>
       </div>
       <ResultsView run={run} />
     </>
@@ -1329,14 +1406,14 @@ function FindingsTable({ run }: { run: Run }) {
 
   /** checkId → 한국어 표시명. 'overlay.image.loaded:버튼명'처럼 뒤에 붙는 값은 함께 표시 (URL은 생략) */
   const checkLabelOf = (checkId: string) => {
-    if (checkId === 'guide.judge') return '프로덕트 가이드 판정 실패';
+    if (/^guide\.((header|footer)\.)?judge$/.test(checkId)) return '프로덕트 가이드 판정 실패';
     if (checkId.startsWith('guide.')) return `프로덕트 가이드 조항 ${checkId.slice('guide.'.length)}`;
     const idx = checkId.indexOf(':');
     const fam = idx === -1 ? checkId : checkId.slice(0, idx);
     const suffix = idx === -1 ? '' : checkId.slice(idx + 1);
     const base =
       CHECK_FAMILY_LABEL[fam] ?? (fam.startsWith('scenario.') ? `동선 시나리오 (${fam.slice('scenario.'.length)})` : fam);
-    return suffix && !suffix.startsWith('http') ? `${base} — ${suffix}` : base;
+    return suffix && !suffix.startsWith('http') ? `${base} - ${suffix}` : base;
   };
 
   const filtered = useMemo(() => {
@@ -1600,8 +1677,8 @@ function explainFinding(f: FindingRow): string {
     const head = pass
       ? '프로덕트 가이드 기준을 준수합니다.'
       : f.verdict === 'FAIL'
-        ? '프로덕트 가이드 위반 소지가 있습니다 (AI 판정 — 스크린샷으로 확인 후 조치하세요).'
-        : 'AI가 화면만으로 확신하지 못한 항목입니다 — 직접 확인이 필요합니다.';
+        ? '프로덕트 가이드 위반 소지가 있습니다 (AI 판정 - 스크린샷으로 확인 후 조치하세요).'
+        : 'AI가 화면만으로 확신하지 못한 항목입니다 - 직접 확인이 필요합니다.';
     const body = [d.check && `검사 내용: ${d.check}`, d.evidence && `화면 근거: ${d.evidence}`, d.guideSources && `가이드 출처: ${d.guideSources}`]
       .filter(Boolean)
       .join(' · ');
@@ -1636,7 +1713,7 @@ function explainFinding(f: FindingRow): string {
     if (pass)
       return 'Google Web Vitals 공식 기준으로 Poor(나쁨) 구간에 해당하는 성능 지표가 없습니다. 아래 지표별 측정값과 공식 기준선을 참고하세요.';
     const names = poor.map((m) => WEB_VITAL_THRESHOLDS[m as WebVitalMetric]?.label ?? m).join(', ');
-    return `Google Web Vitals 공식 기준으로 ${names} 지표가 Poor(나쁨) 구간입니다. 자동화 환경의 1회 측정이라 네트워크 상태의 영향을 받을 수 있어 '확인 필요'로 판정했습니다 — 여러 실행에서 반복되면 성능 개선 검토를 권장합니다.`;
+    return `Google Web Vitals 공식 기준으로 ${names} 지표가 Poor(나쁨) 구간입니다. 자동화 환경의 1회 측정이라 네트워크 상태의 영향을 받을 수 있어 '확인 필요'로 판정했습니다 - 여러 실행에서 반복되면 성능 개선 검토를 권장합니다.`;
   }
   if (id === 'page.loadEvent')
     return pass
@@ -1673,15 +1750,15 @@ function explainFinding(f: FindingRow): string {
   if (id === 'image.suspect') {
     const samples = (d.samples as { label: string; dominantShare: number }[] | undefined) ?? [];
     const names = samples.map((s) => s.label).filter(Boolean).slice(0, 3).join(', ');
-    return `대형 콘텐츠 이미지 ${d.count}건이 실사진이 아닌 단색/실루엣 형태로 보입니다${names ? ` (${names} 등)` : ''}. 파일명은 정상이지만 "이미지 준비 중" 같은 대체 그림일 수 있습니다 — 픽셀 분석(색 다양성·단일색 비중) 기반 의심 판정이므로 스크린샷을 보고 확인해 주세요.`;
+    return `대형 콘텐츠 이미지 ${d.count}건이 실사진이 아닌 단색/실루엣 형태로 보입니다${names ? ` (${names} 등)` : ''}. 파일명은 정상이지만 "이미지 준비 중" 같은 대체 그림일 수 있습니다 - 픽셀 분석(색 다양성·단일색 비중) 기반 의심 판정이므로 스크린샷을 보고 확인해 주세요.`;
   }
   if (id === 'image.duplicate') {
     const groups = (d.groups as { src: string; cardCount: number; labels: string[]; sampleText?: string }[] | undefined) ?? [];
     const g = groups[0];
-    return `이미지뿐 아니라 텍스트(가격·설명 등)까지 완전히 동일한 컴포넌트(카드)가 여러 곳에 반복되고 있습니다${g ? ` (예: ${g.cardCount}곳 동일${g.sampleText ? ` — "${g.sampleText.slice(0, 50)}…"` : ''})` : ''}. 같은 데이터가 중복 노출되거나 렌더링이 잘못됐을 수 있어 확인이 필요합니다. (이미지만 같고 내용이 다른 카드는 정상으로 간주)`;
+    return `이미지뿐 아니라 텍스트(가격·설명 등)까지 완전히 동일한 컴포넌트(카드)가 여러 곳에 반복되고 있습니다${g ? ` (예: ${g.cardCount}곳 동일${g.sampleText ? ` - "${g.sampleText.slice(0, 50)}…"` : ''})` : ''}. 같은 데이터가 중복 노출되거나 렌더링이 잘못됐을 수 있어 확인이 필요합니다. (이미지만 같고 내용이 다른 카드는 정상으로 간주)`;
   }
   if (id === 'overlay.explored')
-    return `버튼을 눌러야 열리는 오버레이(모달) ${d.overlaysOpened}개의 콘텐츠를 검사했고 문제가 없었습니다. (버튼 ${d.buttonsTried}개 시도 — 페이지 유형별 대표 페이지에서 1회 수행)`;
+    return `버튼을 눌러야 열리는 오버레이(모달) ${d.overlaysOpened}개의 콘텐츠를 검사했고 문제가 없었습니다. (버튼 ${d.buttonsTried}개 시도 - 페이지 유형별 대표 페이지에서 1회 수행)`;
   if (id.startsWith('overlay.')) {
     const btn = `'${d.buttonText}' 버튼으로 열리는 화면(모달)`;
     if (id.startsWith('overlay.image.loaded:'))
@@ -1708,7 +1785,7 @@ function explainFinding(f: FindingRow): string {
       ? '치환되지 않은 템플릿 문구가 없습니다.'
       : `개발용 문구({{ }}, undefined, NaN 등)가 화면에 ${d.count}건 그대로 노출됐습니다. 데이터가 채워지지 않은 상태로 사용자에게 보이고 있습니다.`;
   if (id === 'chrome.links')
-    return `모든 페이지에 공통으로 들어가는 영역(헤더·메뉴·푸터)의 이동 목적지 ${d.checkedLinks}개를 확인했고 모두 정상입니다. (호버 메뉴 ${d.hoveredMenus}개 펼침, 버튼 ${d.resolvedButtons ?? 0}개 클릭 확인 — Run당 1회 수행)`;
+    return `모든 페이지에 공통으로 들어가는 영역(헤더·메뉴·푸터)의 이동 목적지 ${d.checkedLinks}개를 확인했고 모두 정상입니다. (호버 메뉴 ${d.hoveredMenus}개 펼침, 버튼 ${d.resolvedButtons ?? 0}개 클릭 확인 - Run당 1회 수행)`;
   if (id.startsWith('chrome.link:')) {
     const sources = (d.sources as { text: string; menuPath: string | null; via: string }[] | undefined) ?? [];
     const first = sources[0] ?? { text: d.linkText, menuPath: d.menuPath, via: d.via ?? 'link' };
@@ -1819,6 +1896,124 @@ function EvidenceScreenshot({ findingId, rects }: { findingId: string; rects: { 
   );
 }
 
+/** 프로덕트 가이드 판정의 관련 화면 뷰어 — 그 판정에 쓰인 화면 전부를 좌우 쉐브론(또는 키보드 ←/→)으로 넘겨 본다.
+ *  화면은 모두 동등한 "검토한 화면"으로 보여준다. AI가 꼽은 화면(cited)은 순서상 앞에 올 뿐 따로 표시하지 않는다 —
+ *  "어디에도 없다"류 판정은 본 화면 전체가 근거인데, AI는 예시로 든 화면 몇 장만 적는 경우가 많아 구분에 의미가 없다. */
+function GuideScreens({ findingId, screens }: { findingId: string; screens: { label: string; cited: boolean }[] }) {
+  const [idx, setIdx] = useState(0);
+  const n = screens.length;
+  const go = useCallback((d: number) => setIdx((i) => (i + d + n) % n), [n]);
+  useEffect(() => {
+    setIdx(0);
+  }, [findingId]);
+  useEffect(() => {
+    if (n < 2) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') go(-1);
+      else if (e.key === 'ArrowRight') go(1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [n, go]);
+  const cur = screens[Math.min(idx, n - 1)];
+  // 화면을 넘겨도 이미지 영역만 바뀌게 한다: 다음 이미지를 뒤에서 먼저 불러온 뒤 한 번에 교체하고,
+  // 그동안은 이전 이미지를 그대로 둔다 (요소를 새로 만들면 로드 전까지 높이가 0이 되어 모달이 접혔다 펴진다).
+  const srcOf = useCallback((i: number) => `/api/findings/${findingId}/screenshot?i=${i}`, [findingId]);
+  const [shown, setShown] = useState<{ src: string; idx: number } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const target = srcOf(idx);
+    const im = new Image();
+    im.onload = () => alive && setShown({ src: target, idx });
+    im.onerror = () => alive && setShown({ src: target, idx });
+    im.src = target;
+    // 좌우 이웃 화면은 미리 받아 둔다 (다음 넘김이 즉시 바뀌게)
+    if (n > 1) for (const d of [1, -1]) new Image().src = srcOf((idx + d + n) % n);
+    return () => {
+      alive = false;
+    };
+  }, [idx, n, srcOf]);
+  const loading = shown !== null && shown.idx !== idx;
+  const chevron: CSSProperties = {
+    position: 'absolute',
+    top: '50%',
+    transform: 'translateY(-50%)',
+    width: 36,
+    height: 36,
+    borderRadius: '50%',
+    border: '1px solid var(--line)',
+    background: 'rgba(255,255,255,0.94)',
+    cursor: 'pointer',
+    fontSize: 20,
+    lineHeight: 1,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxShadow: '0 1px 4px rgba(23,26,33,0.18)',
+  };
+  return (
+    <>
+      <div className="section-label" style={{ marginTop: 10 }}>
+        스크린샷 {idx + 1} / {n}
+        {n > 1 && (
+          <span className="muted" style={{ fontWeight: 400, marginLeft: 8 }}>
+            이 판정에서 검토한 화면 {n}장 · ←/→ 키로 넘기기
+          </span>
+        )}
+      </div>
+      <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>{noDash(cur.label)}</div>
+      <div style={{ position: 'relative', minHeight: shown ? undefined : 320, background: shown ? undefined : '#f3f4f6', borderRadius: 8 }}>
+        {shown && (
+          <img
+            src={shown.src}
+            alt={`관련 화면 ${idx + 1}/${n} - ${cur.label}`}
+            style={{
+              width: '100%',
+              display: 'block',
+              borderRadius: 8,
+              border: '1px solid var(--line)',
+              opacity: loading ? 0.55 : 1,
+              transition: 'opacity 0.12s',
+            }}
+          />
+        )}
+        {n > 1 && (
+          <>
+            <button type="button" aria-label="이전 화면" title="이전 화면" style={{ ...chevron, left: 8 }} onClick={() => go(-1)}>
+              ‹
+            </button>
+            <button type="button" aria-label="다음 화면" title="다음 화면" style={{ ...chevron, right: 8 }} onClick={() => go(1)}>
+              ›
+            </button>
+          </>
+        )}
+      </div>
+      {n > 1 && (
+        <div style={{ display: 'flex', gap: 5, justifyContent: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+          {screens.map((sc, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-label={`화면 ${i + 1}: ${sc.label}`}
+              title={sc.label}
+              onClick={() => setIdx(i)}
+              style={{
+                width: i === idx ? 18 : 8,
+                height: 8,
+                borderRadius: 4,
+                border: 'none',
+                padding: 0,
+                cursor: 'pointer',
+                background: i === idx ? 'var(--accent)' : 'var(--line)',
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 type TimingStats = { times: number[]; median: number; max: number; count: number } | null;
 
 /**
@@ -1870,13 +2065,13 @@ function TimingComparison({
       <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
         {timedOut ? (
           <>
-            {sec(thresholdMs)} 안에 완료되지 않아 측정이 중단됐습니다 — <strong>이 실행에서 가장 느린 축</strong>이며, 완료된
+            {sec(thresholdMs)} 안에 완료되지 않아 측정이 중단됐습니다 - <strong>이 실행에서 가장 느린 축</strong>이며, 완료된
             페이지 중앙값({sec(timing.median)})의 {timing.median > 0 ? `${(thresholdMs / timing.median).toFixed(1)}배 이상` : '-'}입니다.
           </>
         ) : (
           <>
             이 실행에서 검사한 {timing.count}개 페이지 중 느린 순 {slowerRank}번째
-            {percentile <= 25 ? <> — <strong>가장 느린 축(상위 {percentile}%)</strong>에 속합니다</> : ' (느리지 않은 편)'}.
+            {percentile <= 25 ? <> - <strong>가장 느린 축(상위 {percentile}%)</strong>에 속합니다</> : ' (느리지 않은 편)'}.
             실행 중앙값의 {timing.median > 0 ? (displayMs / timing.median).toFixed(1) : '-'}배입니다.
           </>
         )}
@@ -1905,7 +2100,7 @@ function WebVitalsBreakdown({ detail }: { detail: Record<string, unknown> }) {
   if (metrics.length === 0) return null;
   return (
     <div style={{ margin: '4px 0 12px', padding: '12px 14px', border: '1px solid var(--line)', borderRadius: 8, background: '#fafbfc' }}>
-      <div className="section-label" style={{ marginBottom: 8 }}>Web Vitals — Google 공식 기준 대비</div>
+      <div className="section-label" style={{ marginBottom: 8 }}>Web Vitals - Google 공식 기준 대비</div>
       {metrics.map((m) => {
         const t = WEB_VITAL_THRESHOLDS[m];
         const v = valueOf[m]!;
@@ -1942,7 +2137,7 @@ function WebVitalsBreakdown({ detail }: { detail: Record<string, unknown> }) {
       <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
         기준 출처:{' '}
         <a href="https://web.dev/articles/vitals" target="_blank" rel="noreferrer">
-          Google web.dev — Web Vitals
+          Google web.dev - Web Vitals
         </a>{' '}
         공식 경계값. 원래 실사용자 데이터의 75퍼센타일 판정용이며, 여기서는 자동화 1회 측정에 참고 기준으로 적용했습니다.
       </div>
@@ -1950,10 +2145,44 @@ function WebVitalsBreakdown({ detail }: { detail: Record<string, unknown> }) {
   );
 }
 
+/** 눌러 본 요소 목록을 읽기 좋게 줄인다: 같은 요소의 반복은 '×N', 끝 번호만 다른 요소(슬라이드 2, 3, 4…)는 '2~5'로 묶는다. */
+function compactControls(items: string[]): string[] {
+  const groups = new Map<string, { nums: number[]; plain: number; first: string }>();
+  for (const raw of items) {
+    const m = raw.match(/^(.*?)(\d+)$/);
+    const key = m ? `${m[1]}#` : raw;
+    const g = groups.get(key) ?? { nums: [], plain: 0, first: raw };
+    if (m) g.nums.push(Number(m[2]));
+    else g.plain++;
+    groups.set(key, g);
+  }
+  return [...groups.entries()].map(([key, g]) => {
+    if (g.nums.length === 0) return g.plain > 1 ? `${g.first} ×${g.plain}` : g.first;
+    const uniq = [...new Set(g.nums)].sort((a, b) => a - b);
+    const base = key.slice(0, -1);
+    return uniq.length > 1 ? `${base}${uniq[0]}~${uniq[uniq.length - 1]}` : `${base}${uniq[0]}`;
+  });
+}
+
+/** 프로덕트 가이드 판정 딱지. 결과 표와 상세 모달이 같은 표현을 쓰도록 한 곳에서 만든다
+ *  (규칙 검사의 '결함 발견' 대신 '가이드 위반', '정상' 대신 '준수'). */
+function GuideVerdictBadge({ finding }: { finding: FindingRow }) {
+  const d = finding.detail as { adminDeviation?: boolean };
+  if (d.adminDeviation === true)
+    return (
+      <span className="badge badge-muted" title="가이드 권장과 다르지만 Admin에서 자유롭게 설정할 수 있는 요소라 위반이 아닙니다">
+        권장과 다름
+      </span>
+    );
+  if (finding.verdict === 'FAIL') return <span className="badge badge-fail">가이드 위반</span>;
+  if (finding.verdict === 'PASS') return <span className="badge badge-pass">준수</span>;
+  return <VerdictBadge verdict={finding.verdict} />;
+}
+
 /** 프로덕트 가이드 검사 전용 결과 테이블 — 규칙 기반 검사와 다른 제목행을 쓴다
  *  (조항·검사 내용·가이드 문서 중심, 레벨/변화분 개념 없음) */
 function GuideResultTable({
-  findings,
+  findings: allFindings,
   onSelect,
   tokens,
 }: {
@@ -1963,14 +2192,55 @@ function GuideResultTable({
 }) {
   const [verdict, setVerdict] = useState('');
   const [showPass, setShowPass] = useState(false);
+  // 검사 범위 안내(펼쳐 본 요소 / 검증 못 한 조항 / 없는 컴포넌트)는 기본으로 접어 두고, 누른 것만 펼친다
+  const [metaOpen, setMetaOpen] = useState<'opened' | 'unverifiable' | 'absent' | null>(null);
+  const [guideFilter, setGuideFilter] = useState('');
+  const isDeviation = (f: FindingRow) => (f.detail as { adminDeviation?: boolean }).adminDeviation === true;
+  const guideLabelOf = (f: FindingRow) => String((f.detail as { guideLabel?: string }).guideLabel ?? '');
+  // 검사 범위 요약(…coverage)은 판정 행이 아니라 "화면으로 검증 못 한 조항" 안내용으로 따로 보여준다
+  const coverage = allFindings.filter((f) => f.checkId.endsWith('.coverage'));
+  // 유형별 대표 페이지 검사 안내: "차량 견적 구성기 28개 중 대표 6개 검사"
+  const representatives = [
+    ...new Map(
+      coverage.flatMap((f) => {
+        const r = (f.detail as { representativeOf?: { total: number; chosen: number; templateName: string } }).representativeOf;
+        return r && r.total > r.chosen ? [[r.templateName, r] as const] : [];
+      }),
+    ).values(),
+  ];
+  const findings = allFindings.filter((f) => !f.checkId.endsWith('.coverage'));
+  const unverifiable = coverage.flatMap((f) => {
+    const d = f.detail as { notVerifiable?: { id: string; reason: string; guideTitle?: string; guideLabel?: string }[]; scope?: string };
+    return (d.notVerifiable ?? []).map((n) => ({ ...n, region: d.scope === 'header' ? '헤더' : d.scope === 'footer' ? '푸터' : null, page: f.page }));
+  });
+  // 펼쳐서 검사한 영역(헤더·푸터)별로 어떤 요소를 열었는지
+  const openedByRegion = coverage
+    .map((f) => {
+      const d = f.detail as { scope?: string; menusOpened?: string[] };
+      const region = d.scope === 'footer' ? '푸터' : d.scope === 'header' ? '헤더' : `본문${f.page?.semanticName ? ` (${f.page.semanticName})` : ''}`;
+      return { region, opened: d.menusOpened ?? [], note: (d as { interactionNote?: string }).interactionNote };
+    })
+    .filter((r) => r.opened.length > 0);
+  const menusOpened = openedByRegion.flatMap((r) => r.opened);
+  // 이 페이지에 없어서 판정하지 않은 컴포넌트 가이드 (섹션 짝짓기 결과)
+  const absentDocs = coverage.flatMap((f) => {
+    const d = f.detail as { absentDocs?: { guideTitle: string; reason: string }[] };
+    return (d.absentDocs ?? []).map((a) => ({ ...a, page: f.page?.semanticName ?? '' }));
+  });
   const rows = findings
-    .filter((f) => (showPass ? true : f.verdict !== 'PASS'))
-    .filter((f) => !verdict || f.verdict === verdict)
+    // "권장과 다름"(● Admin 조정 가능 요소)은 위반은 아니지만 알아둘 가치가 있어 기본으로 보여준다
+    .filter((f) => (showPass ? true : f.verdict !== 'PASS' || isDeviation(f)))
+    .filter((f) => !verdict || (verdict === 'DEVIATION' ? isDeviation(f) : f.verdict === verdict && !isDeviation(f)))
+    .filter((f) => !guideFilter || guideLabelOf(f) === guideFilter)
     .sort((a, b) => {
-      const order: Record<string, number> = { FAIL: 0, NEEDS_REVIEW: 1, PASS: 2 };
-      return (order[a.verdict] ?? 9) - (order[b.verdict] ?? 9);
+      const order: Record<string, number> = { FAIL: 0, NEEDS_REVIEW: 1, PASS: 3 };
+      const rank = (f: FindingRow) => (isDeviation(f) ? 2 : order[f.verdict] ?? 9);
+      return rank(a) - rank(b);
     });
-  const clauseOf = (checkId: string) => (checkId === 'guide.judge' ? '판정 실패' : checkId.replace(/^guide\./, ''));
+  const droppedUnquoted = coverage.reduce((sum, f) => sum + Number((f.detail as { droppedUnquoted?: number }).droppedUnquoted ?? 0), 0);
+  const guideLabels = [...new Set(findings.map(guideLabelOf).filter(Boolean))];
+  const clauseOf = (f: FindingRow) =>
+    f.checkId.endsWith('.judge') ? '판정 실패' : String((f.detail as { clause?: string }).clause ?? f.checkId.replace(/^guide\.((header|footer)\.)?/, ''));
   return (
     <>
       <div className="spread" style={{ marginBottom: 12 }}>
@@ -1983,10 +2253,19 @@ function GuideResultTable({
           )}
         </h3>
         <div className="row">
+          {guideLabels.length > 1 && (
+            <select className="input" style={{ width: 190 }} value={guideFilter} onChange={(e) => setGuideFilter(e.target.value)} aria-label="가이드 필터">
+              <option value="">가이드 전체</option>
+              {guideLabels.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
+          )}
           <select className="input" style={{ width: 130 }} value={verdict} onChange={(e) => setVerdict(e.target.value)} aria-label="판정 필터">
             <option value="">판정 전체</option>
             <option value="FAIL">가이드 위반</option>
             <option value="NEEDS_REVIEW">확인 필요</option>
+            <option value="DEVIATION">권장과 다름</option>
             <option value="PASS">준수</option>
           </select>
           <label className="row" style={{ gap: 5, fontSize: 13 }}>
@@ -1994,6 +2273,126 @@ function GuideResultTable({
           </label>
         </div>
       </div>
+      {droppedUnquoted > 0 && (
+        <p className="muted" style={{ fontSize: 12, margin: '0 0 8px' }}>
+          가이드 원문에서 근거 문장을 찾을 수 없는 AI 판정 {droppedUnquoted}건은 결과에서 제외했습니다.
+        </p>
+      )}
+      {representatives.length > 0 && (
+        <div className="guide-rep-note">
+          {representatives.map((r, i) => (
+            <div key={i}>
+              <strong>{r.templateName}</strong>: 같은 유형 {r.total}개 페이지 중 대표 {r.chosen}개를 검사했습니다.
+              <span className="muted"> 이 유형에 나타나는 화면 요소를 모두 한 번씩 포함하도록 고른 페이지입니다.</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {(menusOpened.length > 0 || unverifiable.length > 0 || absentDocs.length > 0) && (
+        <div className="guide-meta">
+          <div className="guide-meta-bar">
+            <span className="guide-meta-title">검사 범위</span>
+            {(
+              [
+                ['opened', `펼쳐서 검사한 요소 ${menusOpened.length}개`, menusOpened.length],
+                ['unverifiable', `화면으로 검증하지 못한 조항 ${unverifiable.length}건`, unverifiable.length],
+                ['absent', `이 페이지에 없는 컴포넌트 ${absentDocs.length}개`, absentDocs.length],
+              ] as const
+            )
+              .filter(([, , count]) => count > 0)
+              .map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`guide-meta-toggle ${metaOpen === key ? 'open' : ''}`}
+                  aria-expanded={metaOpen === key}
+                  onClick={() => setMetaOpen((cur) => (cur === key ? null : key))}
+                >
+                  {label} <span aria-hidden="true">{metaOpen === key ? '▾' : '▸'}</span>
+                </button>
+              ))}
+          </div>
+          {metaOpen === 'opened' && (
+            <table className="table guide-meta-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 150 }}>영역</th>
+                  <th style={{ width: 70 }}>개수</th>
+                  <th>눌러서 펼쳐 본 요소</th>
+                </tr>
+              </thead>
+              <tbody>
+                {openedByRegion.flatMap((r, i) => {
+                  // 본문은 섹션별로 한 줄씩 나눈다 (저장 형식: "섹션 2(제목) '요소'")
+                  const bySection = new Map<string, string[]>();
+                  for (const o of r.opened) {
+                    const m = o.match(/^(섹션 \d+(?:\([^)]*\))?) '(.*)'$/);
+                    const key = m ? m[1] : '';
+                    const item = m ? m[2] : noDash(o).replace(/ (메뉴 )?펼침/, '').replace(/'/g, '');
+                    bySection.set(key, [...(bySection.get(key) ?? []), noDash(item)]);
+                  }
+                  return [...bySection.entries()].map(([sec, items], k) => (
+                    <tr key={`${i}-${k}`}>
+                      <td>
+                        {r.region}
+                        {sec && <div className="muted" style={{ fontSize: 12 }}>{sec.replace(/^섹션 (\d+)\((.*)\)$/, '$2').replace(/^섹션 (\d+)$/, '섹션 $1')}</div>}
+                      </td>
+                      <td className="mono">{items.length}</td>
+                      <td className="muted" style={{ fontSize: 12, lineHeight: 1.7 }}>
+                        {compactControls(items).join(' · ')}
+                        {r.note && k === 0 ? <div>{noDash(r.note)}</div> : null}
+                      </td>
+                    </tr>
+                  ));
+                })}
+              </tbody>
+            </table>
+          )}
+          {metaOpen === 'absent' && (
+            <table className="table guide-meta-table">
+              <thead>
+                <tr>
+                  <th>가이드 문서</th>
+                  <th>판단 근거</th>
+                </tr>
+              </thead>
+              <tbody>
+                {absentDocs.map((a, i) => (
+                  <tr key={i}>
+                    <td>{a.guideTitle}</td>
+                    <td className="muted" style={{ fontSize: 12 }}>{noDash(a.reason)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {metaOpen === 'unverifiable' && (
+            <table className="table guide-meta-table">
+              <thead>
+                <tr>
+                  <th>가이드 문서</th>
+                  <th>조항</th>
+                  <th>검증 못 한 이유</th>
+                  <th>검사 대상</th>
+                </tr>
+              </thead>
+              <tbody>
+                {unverifiable.map((n, i) => (
+                  <tr key={i}>
+                    <td>
+                      {n.guideLabel && <div style={{ fontWeight: 600, fontSize: 12 }}>{n.guideLabel}</div>}
+                      {n.guideTitle ?? '-'}
+                    </td>
+                    <td className="mono">{n.id || '-'}</td>
+                    <td>{noDash(n.reason)}</td>
+                    <td className="muted" style={{ fontSize: 12 }}>{n.region ?? n.page?.semanticName ?? '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
       {rows.length === 0 ? (
         <div className="empty">표시할 결과가 없습니다. {!showPass && '전부 준수였다면 "준수 포함"을 켜 보세요.'}</div>
       ) : (
@@ -2001,8 +2400,9 @@ function GuideResultTable({
           <thead>
             <tr>
               <th>판정</th>
-              <th>가이드 문서</th>
+              <th>가이드 · 문서</th>
               <th>조항</th>
+              <th>Level</th>
               <th>검사 내용</th>
               <th>페이지</th>
             </tr>
@@ -2013,9 +2413,12 @@ function GuideResultTable({
               return (
                 <tr key={f.id} className="clickable" onClick={() => onSelect(f)}>
                   <td>
-                    {f.verdict === 'FAIL' ? <span className="badge badge-fail">가이드 위반</span> : <VerdictBadge verdict={f.verdict} />}
+                    <GuideVerdictBadge finding={f} />
                   </td>
                   <td style={{ maxWidth: 220 }}>
+                    {typeof d.guideLabel === 'string' && d.guideLabel && (
+                      <div style={{ fontWeight: 600, fontSize: 12, marginBottom: 2 }}>{d.guideLabel}</div>
+                    )}
                     {typeof d.guideUrl === 'string' ? (
                       <a href={d.guideUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
                         {String(d.guideTitle ?? '가이드 열기')}
@@ -2024,8 +2427,9 @@ function GuideResultTable({
                       <span>{String(d.guideTitle ?? '-')}</span>
                     )}
                   </td>
-                  <td className="mono">{clauseOf(f.checkId)}</td>
-                  <td style={{ maxWidth: 380, whiteSpace: 'pre-wrap' }}>{String(d.check ?? d.note ?? '')}</td>
+                  <td className="mono">{clauseOf(f)}</td>
+                  <td style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{String(d.levelLabel ?? '-')}</td>
+                  <td style={{ maxWidth: 380, whiteSpace: 'pre-wrap' }}>{noDash(String(d.check ?? d.note ?? ''))}</td>
                   <td>
                     <div>{f.page?.semanticName}</div>
                     <div className="mono" style={{ fontSize: 11 }}>{f.page?.url ? <ExtLink url={f.page.url} /> : null}</div>
@@ -2059,10 +2463,10 @@ function FindingModal({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="spread">
-          <h3>
-            <span className="badge-level">{finding.level === 'AI_GUIDE' ? '프로덕트 가이드' : finding.level}</span>{' '}
-            <span className="mono">{finding.level === 'AI_GUIDE' ? `조항 ${finding.checkId.replace(/^guide\./, '')}` : finding.checkId}</span>{' '}
-            <VerdictBadge verdict={finding.verdict} />
+          <h3 className="finding-title">
+            {finding.level === 'AI_GUIDE' ? <span className="badge badge-ink">프로덕트 가이드</span> : <span className="badge-level">{finding.level}</span>}
+            <span className="mono">{finding.level === 'AI_GUIDE' ? `조항 ${String((finding.detail as { clause?: string }).clause ?? finding.checkId.replace(/^guide\.((header|footer)\.)?/, ''))}` : finding.checkId}</span>
+            {finding.level === 'AI_GUIDE' ? <GuideVerdictBadge finding={finding} /> : <VerdictBadge verdict={finding.verdict} />}
           </h3>
           <button className="btn btn-ghost btn-sm" onClick={onClose}>닫기</button>
         </div>
@@ -2086,48 +2490,77 @@ function FindingModal({
           </p>
         )}
         {finding.level === 'AI_GUIDE' ? (
-          <div className={`finding-summary verdict-${finding.verdict.toLowerCase()}`} style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
+          <div className={`finding-summary guide-summary verdict-${(finding.detail as { adminDeviation?: boolean }).adminDeviation ? 'neutral' : finding.verdict.toLowerCase()}`}>
             {(() => {
               const d = finding.detail as Record<string, unknown>;
+              const str = (v: unknown) => (typeof v === 'string' && v ? noDash(v) : '');
               const head =
-                finding.verdict === 'PASS'
-                  ? '프로덕트 가이드 기준을 준수합니다.'
-                  : finding.verdict === 'FAIL'
-                    ? '프로덕트 가이드 위반 소지가 있습니다 — 스크린샷으로 확인 후 조치하세요. (AI 판정)'
-                    : 'AI가 화면만으로 확신하지 못한 항목입니다 — 직접 확인이 필요합니다.';
+                d.adminDeviation === true
+                  ? '가이드 권장과 다르지만 위반은 아닙니다. Admin에서 자유롭게 설정할 수 있는 요소입니다.'
+                  : d.approvalDeviation === true
+                    ? '가이드와 다릅니다. HQ 승인이 필요한 요소라 승인 여부를 확인해야 합니다.'
+                    : finding.verdict === 'PASS'
+                      ? '프로덕트 가이드 기준을 준수합니다.'
+                      : finding.verdict === 'FAIL'
+                        ? '프로덕트 가이드 위반 소지가 있습니다. 스크린샷으로 확인 후 조치하세요.'
+                        : 'AI가 화면만으로 확신하지 못한 항목입니다. 직접 확인이 필요합니다.';
+              // 위 안내 문장과 겹치는 시스템 메모(Level에 따른 판정 설명)는 다시 보여주지 않는다
+              const note = d.adminDeviation === true || d.approvalDeviation === true ? '' : str(d.note);
               return (
                 <>
-                  <div style={{ fontWeight: 600, marginBottom: 6 }}>{head}</div>
-                  {typeof d.check === 'string' && d.check && (
-                    <div style={{ marginBottom: 6 }}>
-                      <span className="muted">검사 내용</span>
-                      {'\n'}{d.check}
-                    </div>
-                  )}
-                  {typeof d.evidence === 'string' && d.evidence && (
-                    <div style={{ marginBottom: 6 }}>
-                      <span className="muted">화면 근거</span>
-                      {'\n'}{d.evidence}
-                    </div>
-                  )}
-                  {typeof d.note === 'string' && d.note && <div style={{ marginBottom: 6 }}>{d.note}</div>}
-                  {typeof d.guideTitle === 'string' && (
-                    <div>
-                      <span className="muted">가이드 출처</span>
-                      {'\n'}
-                      {typeof d.guideUrl === 'string' ? (
-                        <a href={d.guideUrl} target="_blank" rel="noreferrer">{d.guideTitle} ↗</a>
-                      ) : (
-                        d.guideTitle
-                      )}
-                    </div>
-                  )}
+                  <div className="guide-head">{head}</div>
+                  <dl className="guide-fields">
+                    {str(d.check) && (
+                      <>
+                        <dt>검사 내용</dt>
+                        <dd>{str(d.check)}</dd>
+                      </>
+                    )}
+                    {str(d.quote) && (
+                      <>
+                        <dt>가이드 원문</dt>
+                        <dd>
+                          “{String(d.quote)}”
+                          {str(d.levelLabel) && <div className="guide-sub">Level: {str(d.levelLabel)}</div>}
+                        </dd>
+                      </>
+                    )}
+                    {str(d.evidence) && (
+                      <>
+                        <dt>화면 근거</dt>
+                        <dd>
+                          {str(d.evidence)}
+                          {str(d.screenLabel) && <div className="guide-sub">대표 화면: {str(d.screenLabel)}</div>}
+                        </dd>
+                      </>
+                    )}
+                    {note && (
+                      <>
+                        <dt>참고</dt>
+                        <dd>{note}</dd>
+                      </>
+                    )}
+                    {str(d.guideTitle) && (
+                      <>
+                        <dt>가이드 출처</dt>
+                        <dd>
+                          {str(d.guideLabel) ? `${str(d.guideLabel)} › ` : ''}
+                          {typeof d.guideUrl === 'string' ? (
+                            <a href={d.guideUrl} target="_blank" rel="noreferrer">{String(d.guideTitle)} ↗</a>
+                          ) : (
+                            String(d.guideTitle)
+                          )}
+                          {str(d.clause) && <span> › 조항 {str(d.clause)}</span>}
+                        </dd>
+                      </>
+                    )}
+                  </dl>
                 </>
               );
             })()}
           </div>
         ) : (
-          <div className={`finding-summary verdict-${finding.verdict.toLowerCase()}`}>{explainFinding(finding)}</div>
+          <div className={`finding-summary verdict-${finding.verdict.toLowerCase()}`}>{noDash(explainFinding(finding))}</div>
         )}
         {finding.checkId === 'http.responseTime' && typeof finding.detail.responseTimeMs === 'number' && (
           <TimingComparison
@@ -2148,7 +2581,9 @@ function FindingModal({
           />
         )}
         {finding.checkId === 'page.webVitals' && <WebVitalsBreakdown detail={finding.detail} />}
-        {finding.screenshotKey && (
+        {Array.isArray(finding.detail.screens) && (finding.detail.screens as unknown[]).length > 0 ? (
+          <GuideScreens findingId={finding.id} screens={finding.detail.screens as { label: string; cited: boolean }[]} />
+        ) : finding.screenshotKey && (
           <>
             {(() => {
               type Rect = { x: number; y: number; width: number; height: number };
@@ -2160,7 +2595,7 @@ function FindingModal({
                   <div className="section-label" style={{ marginTop: 10 }}>
                     스크린샷
                     {rects.length > 0 &&
-                      ` — 문제 위치 ${rects.length}곳이 빨간 박스로 표시됩니다`}
+                      ` - 문제 위치 ${rects.length}곳이 빨간 박스로 표시됩니다`}
                   </div>
                   <EvidenceScreenshot findingId={finding.id} rects={rects} />
                 </>
@@ -2169,7 +2604,8 @@ function FindingModal({
           </>
         )}
         <div className="section-label" style={{ marginTop: 14 }}>상세 정보</div>
-        <pre>{JSON.stringify(finding.detail, null, 2)}</pre>
+        {/* 화면 목록(screens)은 위 뷰어로 보여주므로 원시 정보에서는 뺀다 */}
+        <pre>{noDash(JSON.stringify({ ...finding.detail, screens: undefined }, null, 2))}</pre>
         {finding.traceKey && (
           <p style={{ margin: '10px 0' }}>
             <a href={`/api/findings/${finding.id}/trace`} download>
@@ -2339,7 +2775,7 @@ function JiraTab({ runId }: { runId: string }) {
 
   if (notFound || !summary) return <div className="card empty">Jira 초안이 아직 없습니다.</div>;
   if (summary.status !== 'DONE')
-    return <div className="card empty">Jira 초안 상태: {summary.status} — AI 요약 설정을 확인해 주세요.</div>;
+    return <div className="card empty">Jira 초안 상태: {summary.status} - AI 요약 설정을 확인해 주세요.</div>;
 
   const tickets = ((summary.content as { tickets?: JiraTicket[] })?.tickets ?? []) as JiraTicket[];
   if (tickets.length === 0) return <div className="card empty">FAIL 항목이 없어 생성된 티켓 초안이 없습니다.</div>;

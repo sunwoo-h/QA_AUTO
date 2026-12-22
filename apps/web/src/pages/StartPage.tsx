@@ -190,7 +190,7 @@ export default function StartPage() {
           <select id="profile" className="input" value={profileId} onChange={(e) => setProfileId(e.target.value)}>
             {profiles.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} — {p.baseUrl}
+                {p.name} - {p.baseUrl}
               </option>
             ))}
           </select>
@@ -267,7 +267,7 @@ export default function StartPage() {
           </label>
           {excludeErrorPages && (
             <div className="hint" style={{ marginTop: 4 }}>
-              페이지 목록 추출용 옵션입니다 — HTTP 오류(4xx/5xx) 페이지가 인벤토리에서 빠집니다.
+              페이지 목록 추출용 옵션입니다 - HTTP 오류(4xx/5xx) 페이지가 인벤토리에서 빠집니다.
               QA 검사 목적일 때는 꺼두세요 (404도 검사 대상이어야 하니까요).
             </div>
           )}

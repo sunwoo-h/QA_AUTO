@@ -102,7 +102,7 @@ async function main(): Promise<void> {
       console.log(`   사내망 접속 주소 (동료 공유용): http://${ip}:${PORT}`);
     }
     if (!process.env.API_TOKEN) {
-      console.log('   주의: API_TOKEN이 없어 접속 암호 없이 열려 있습니다 — .env에 API_TOKEN=원하는암호 추가를 권장합니다');
+      console.log('   주의: API_TOKEN이 없어 접속 암호 없이 열려 있습니다 - .env에 API_TOKEN=원하는암호 추가를 권장합니다');
     }
     console.log('');
   } else {
