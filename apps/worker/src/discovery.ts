@@ -1,8 +1,6 @@
 /**
  * Discovery Job — BFS 크롤링으로 템플릿 인벤토리 생성 (FR-2.x)
  */
-import fs from 'node:fs';
-import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import {
   abstractPathPatterns,
@@ -183,8 +181,6 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
   const titleSamplesByPattern = new Map<string, string[]>();
   // 구조 지문: 유형당 첫 페이지의 DOM 구조 해시 — 병합 "제안" 근거로만 쓰인다 (판정과 무관)
   const fingerprintByPattern = new Map<string, number>();
-  // GT AI 보조 판정용 페이지 시그널 (유형당 첫 페이지) — 탐색 종료 시 파일로 저장
-  const gtSignalsByPattern = new Map<string, Record<string, unknown>>();
   const outLinks = new Map<string, LinkCategory>();
   // 클릭 탐색 상태: 템플릿별 탐색 횟수 + 무반응으로 판명된 클릭 그룹
   const exploredByPattern = new Map<string, number>();
@@ -538,58 +534,6 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
         }
       }
 
-      // GT AI 보조 판정용 "페이지 시그널 번들" (유형당 첫 페이지 1회) —
-      // 언어·레이아웃과 무관하게 페이지의 "기능"을 드러내는 신호를 압축 수집한다.
-      // (규칙이 못 잡은 유형에 한해, 사용자가 버튼으로 AI 판정을 실행할 때 근거로 쓰임)
-      if (!gtSignalsByPattern.has(pattern)) {
-        const sig = await page
-          .evaluate(() => ({
-            title: (document.title || '').replace(/\s+/g, ' ').trim().slice(0, 120),
-            h1: (document.querySelector('h1')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120),
-            h2: Array.from(document.querySelectorAll('main h2, [role="main"] h2, h2'))
-              .slice(0, 8)
-              .map((e) => (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80))
-              .filter((t) => t.length > 0),
-            // 레이아웃 구조 신호 (언어·URL 무관): 모델 상세(PIP)는 제원 표·갤러리·색상 스와치가
-            // 한 페이지에 모인다. 이 co-occurrence로 PIP를 구조 지문으로 식별한다.
-            // 주의: evaluate 안에서 이름 있는 함수(화살표 포함)를 선언하면 tsx(esbuild)의 __name
-            // 래핑 때문에 브라우저에서 ReferenceError가 난다 — 반드시 인라인 표현식만 쓴다.
-            layout: {
-              specTable:
-                (document.querySelector('main, [role="main"]') || document.body).querySelectorAll('table').length >= 1 ||
-                (document.querySelector('main, [role="main"]') || document.body).querySelector('[class*="spec" i], [class*="techni" i], [id*="spec" i]') != null,
-              gallery:
-                (document.querySelector('main, [role="main"]') || document.body).querySelector('[class*="galler" i], [class*="carousel" i], [class*="slider" i]') != null,
-              colorSwatch:
-                (document.querySelector('main, [role="main"]') || document.body).querySelectorAll('[class*="color" i] button, [class*="colour" i] button, [class*="swatch" i]').length >= 2,
-              trim:
-                (document.querySelector('main, [role="main"]') || document.body).querySelector('[class*="trim" i], [class*="grade" i], [class*="variant" i]') != null,
-              priceOrConfig: /€|£|\$|₹|kr\b|from\b|ab\b|fra\b|configur|konfigur/i.test(
-                ((document.querySelector('main, [role="main"]') || document.body).textContent || '').slice(0, 20000),
-              ),
-            },
-            ctas: Array.from(
-              document.querySelectorAll('main a, main button, [role="main"] a, [role="main"] button').length > 0
-                ? document.querySelectorAll('main a, main button, [role="main"] a, [role="main"] button')
-                : document.querySelectorAll('button, a[class*="btn"], a[class*="cta"], form a'),
-            )
-              .map((e) => (e.textContent || '').replace(/\s+/g, ' ').trim())
-              .filter((t) => t.length >= 2 && t.length <= 40)
-              .slice(0, 10),
-            formFields: document.querySelectorAll('form input, form select, form textarea').length,
-            // 앵커 텍스트만 모아 경로 형태로 — 컨테이너 통짜 텍스트는 JSON-LD 스크립트가 섞일 수 있음
-            breadcrumb: Array.from(
-              document.querySelectorAll('nav[aria-label*="readcrumb"] a, .breadcrumb a, .breadcrumbs a'),
-            )
-              .map((e) => (e.textContent || '').replace(/\s+/g, ' ').trim())
-              .filter((t) => t.length > 0 && t.length <= 40)
-              .slice(0, 6)
-              .join(' > '),
-          }))
-          .catch(() => null);
-        if (sig && (sig.title || sig.h1)) gtSignalsByPattern.set(pattern, { url: item.url, ...sig });
-      }
-
       if (!fingerprintByPattern.has(pattern)) {
         const fp = await page
           .evaluate(() => {
@@ -807,28 +751,6 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
     }
     mergedTitleSamples.set(target, acc);
   }
-  // GT 시그널 저장: 병합된 패턴 기준으로 파일에 누적 (파생 데이터 — AI 보조 판정 버튼에서 사용)
-  try {
-    const mergedSignals: Record<string, unknown> = {};
-    for (const pattern of observedByPattern.keys()) {
-      const target = storedGroupOf.get(pattern) ?? abstractMap.get(pattern) ?? pattern;
-      const sig = gtSignalsByPattern.get(pattern);
-      if (sig && !(target in mergedSignals)) mergedSignals[target] = sig;
-    }
-    const dir = path.join(deps.storageDir, 'gt-signals');
-    fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, `${profile.id}.json`);
-    let prev: Record<string, unknown> = {};
-    try {
-      prev = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, unknown>;
-    } catch {
-      /* 기존 파일 없음 */
-    }
-    fs.writeFileSync(file, JSON.stringify({ ...prev, ...mergedSignals }, null, 1));
-  } catch (err) {
-    log(`GT 시그널 저장 실패(무시): ${(err as Error).message}`);
-  }
-
   const mergeCounts = new Map<string, number>();
   for (const target of abstractMap.values()) mergeCounts.set(target, (mergeCounts.get(target) ?? 0) + 1);
   for (const [target, count] of mergeCounts.entries()) {
