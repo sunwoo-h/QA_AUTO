@@ -12,7 +12,7 @@ import {
   type SiteProfile,
 } from '@oneweb-qa/shared';
 import { generateAISummaries, generateScenarioDraft, matchesBinding, runDiscovery, runQa, type SamplingOverride, type WorkerDeps } from '@oneweb-qa/worker';
-import { pickRepresentatives } from '@oneweb-qa/shared';
+import { guideModeOf, pickRepresentatives } from '@oneweb-qa/shared';
 import type { Repo } from './repo.js';
 import { eventHub } from './events.js';
 import { STORAGE_DIR } from './db.js';
@@ -221,7 +221,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
       const all = repo.listInstances(t.id, false);
       // 프로덕트 가이드가 연결된 유형이면, 대표 페이지 선정 결과를 미리 계산해 승인 화면에 보여 준다
       // (본문 검사 방식의 가이드만 해당 - 헤더·푸터 가이드는 실행당 1회라 대표 선정과 무관)
-      const guideBound = bindings.some((b) => (b.scope ?? 'both') !== 'interactive' && b.scope !== 'header' && matchesBinding(t.pathPattern, b));
+      const guideBound = bindings.some((b) => guideModeOf(b) === 'page' && matchesBinding(t.pathPattern, b));
       const pick = guideBound && active.length >= 2 ? pickRepresentatives(active.map((i) => ({ id: i.id, url: i.normalizedUrl, features: i.structureFeatures }))) : null;
       return {
         ...t,

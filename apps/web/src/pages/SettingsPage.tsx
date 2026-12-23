@@ -1,6 +1,7 @@
 /** 설정 화면: Site Profile CRUD · DATA_ISSUE 시그니처 · 템플릿 검사 정의 · 스케줄 */
 import { useCallback, useEffect, useState } from 'react';
 import type { CheckScenarios, L4Action, PageTemplate, Schedule, SiteProfile } from '@oneweb-qa/shared';
+import { guideModeOf } from '@oneweb-qa/shared';
 import { api } from '../api';
 import { InfoTip } from '../shared';
 
@@ -96,7 +97,7 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
     // AI 가이드 바인딩 — 편집용 평탄화 (appliesTo는 줄 단위, 소스는 종류+값 쌍)
     guideBindings: (profile.guideBindings ?? []).map((b) => ({
       label: b.label,
-      scope: (b.scope === 'header' ? 'interactive' : b.scope ?? 'both') as 'page' | 'interactive' | 'both',
+      scope: guideModeOf(b),
       appliesTo: b.appliesTo.join('\n'),
       sources: b.sources.map((s) =>
         s.confluenceFolderId
@@ -306,19 +307,23 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
                 <div className="field">
                   <label>
                     검사 방식
-                    <InfoTip text="이 가이드를 어떤 방식으로 검사할지 고릅니다. '화면 그대로 검사'는 페이지를 연 상태의 전체 화면으로 판정합니다(본문 컴포넌트 가이드). '펼쳐서 검사'는 호버·클릭해야 보이는 요소를 하나씩 열어 그 화면으로 판정합니다(헤더·푸터 같은 공통 영역 가이드, 실행당 1회). 헤더인지 푸터인지는 가이드 이름과 문서 제목에서 자동으로 구분합니다. 판정은 가이드 문서 1건당 AI 호출 1회이므로 맞는 방식 하나만 고르는 것이 좋습니다." />
+                    <InfoTip text="이 가이드 문서가 화면의 어느 부분에 관한 것인지에 맞춰 고릅니다. '화면 그대로 검사'는 이 유형의 페이지 본문을 검사합니다(본문 안의 탭, 슬라이드, 팝업은 눌러서 확인). '펼쳐서 검사'는 헤더 또는 푸터의 메뉴를 하나씩 펼쳐 검사하며, 모든 페이지에 공통이라 실행당 1회만 수행합니다. 한 페이지에서 본문, 헤더, 푸터를 모두 검사하려면 가이드 연결을 각각 따로 만듭니다." />
                   </label>
                   <select
                     className="input"
                     style={{ width: 330 }}
                     value={b.scope}
-                    onChange={(e) => setB({ scope: e.target.value as 'page' | 'interactive' | 'both' })}
+                    onChange={(e) => setB({ scope: e.target.value as 'page' | 'interactive' })}
                     aria-label="가이드 검사 방식"
                   >
                     <option value="page">화면 그대로 검사 (페이지 본문)</option>
                     <option value="interactive">펼쳐서 검사 (헤더·푸터 등 호버·클릭 영역)</option>
-                    <option value="both">둘 다</option>
                   </select>
+                  <div className="hint">
+                    {b.scope === 'interactive'
+                      ? '헤더 또는 푸터만 검사합니다 (본문 제외, 실행당 1회). 어느 쪽인지는 가이드 이름으로 구분하므로 이름에 Header 또는 Footer를 넣어 주세요.'
+                      : '이 유형의 페이지 본문을 검사합니다. 헤더와 푸터는 포함되지 않습니다.'}
+                  </div>
                 </div>
                 <label style={{ fontSize: 12, color: 'var(--text-dim, #6b7280)' }}>가이드 문서</label>
                 {b.sources.map((s, k) => (
@@ -387,7 +392,7 @@ function ProfileEditor({ profile, onSaved, onDeleted }: { profile: SiteProfile; 
             onClick={() =>
               set('guideBindings', [
                 ...form.guideBindings,
-                { label: '', scope: 'both' as const, appliesTo: '', sources: [{ kind: 'confluence' as const, value: '', includeChildren: false }] },
+                { label: '', scope: 'page' as const, appliesTo: '', sources: [{ kind: 'confluence' as const, value: '', includeChildren: false }] },
               ])
             }
           >

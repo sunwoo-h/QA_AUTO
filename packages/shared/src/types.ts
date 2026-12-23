@@ -101,13 +101,17 @@ export interface GuideBinding {
    *  confluenceFolderId는 Confluence 폴더 ID - 그 폴더 안의 페이지를 모두 로드한다 (폴더 자체는 본문이 없다).
    *  한 프로덕트 가이드가 페이지별 폴더로 나뉘어 있을 때(예: Configurator의 Model List / Build Yours) 폴더 단위로 연결하는 데 쓴다. */
   sources: { confluencePageId?: string; includeChildren?: boolean; confluenceFolderId?: string; file?: string; title?: string }[];
-  /** 이 가이드를 어떤 방식으로 검사할지.
-   *  page: 화면 그대로 검사 — 페이지를 연 상태의 전체 화면으로 판정 (본문 컴포넌트 가이드)
-   *  interactive: 펼쳐서 검사 — 호버·클릭해야 보이는 요소를 하나씩 열어 판정 (헤더·푸터 등 공통 영역 가이드, Run당 1회)
-   *  both(기본): 둘 다.  'header'는 interactive의 옛 이름(하위 호환).
-   *  펼쳐서 검사할 영역(헤더/푸터)은 가이드 이름·문서 제목에서 자동 판별한다.
-   *  판정은 가이드 문서 1건당 AI 호출 1회라, 맞지 않는 방식에 넣으면 호출만 낭비된다. */
+  /** 이 가이드를 어떤 방식으로 검사할지 (실제 적용값은 guideModeOf로 읽는다).
+   *  page(기본): 화면 그대로 검사 - 그 유형의 페이지 본문으로 판정 (본문 컴포넌트 가이드)
+   *  interactive: 펼쳐서 검사 - 헤더 또는 푸터의 메뉴를 하나씩 열어 판정 (공통 영역 가이드, Run당 1회).
+   *    헤더인지 푸터인지는 가이드 이름과 문서 제목에서 자동 판별한다.
+   *  'header'는 interactive의 옛 이름, 'both'는 없어진 선택지로 page로 처리한다 (옛 설정 호환). */
   scope?: 'page' | 'interactive' | 'both' | 'header';
+}
+
+/** 가이드 연결의 실제 검사 방식. 값이 없거나 옛 값('both')이면 본문 검사로 본다. */
+export function guideModeOf(b: Pick<GuideBinding, 'scope'>): 'page' | 'interactive' {
+  return b.scope === 'interactive' || b.scope === 'header' ? 'interactive' : 'page';
 }
 
 export interface SiteProfile {

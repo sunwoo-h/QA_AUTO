@@ -23,7 +23,7 @@ import { installSafeguards } from './safeguard.js';
 import { runLinkChecks } from './linkcheck.js';
 import { runChromeCheck } from './chrome-check.js';
 import { runRegionGuideCheck, type GuideRegion } from './guide-region.js';
-import { normalizeUrl, pickRepresentatives, stableHash } from '@oneweb-qa/shared';
+import { guideModeOf, normalizeUrl, pickRepresentatives, stableHash } from '@oneweb-qa/shared';
 
 export interface SamplingOverride {
   templateId: string;
@@ -84,8 +84,8 @@ export async function runQa(
     const out: GuideDoc[] = [];
     const seen = new Set<string>();
     for (const [b, docs] of guideByBinding) {
-      const mode = b.scope === 'header' ? 'interactive' : b.scope ?? 'both';
-      if (scope === 'page' ? mode === 'interactive' : mode === 'page' || !regionsOf(b, docs).includes(scope)) continue;
+      const mode = guideModeOf(b);
+      if (scope === 'page' ? mode !== 'page' : mode !== 'interactive' || !regionsOf(b, docs).includes(scope)) continue;
       if (!matchesBinding(template.pathPattern, b)) continue;
       // 같은 문서가 여러 바인딩에 걸려도 한 번만 (문서 1건 = AI 호출 1회)
       for (const d of docs) if (!seen.has(d.source)) { seen.add(d.source); out.push(d); }
