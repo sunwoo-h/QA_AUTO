@@ -1,6 +1,6 @@
 /**
  * SQLite 데이터 계층.
- * PRD 원안은 PostgreSQL + Prisma이지만, 로컬 1-커맨드 실행을 위해 v1은
+ * 최초 설계안은 PostgreSQL + Prisma이지만, 로컬 1-커맨드 실행을 위해 v1은
  * better-sqlite3를 사용한다. JSONB 컬럼은 TEXT(JSON 직렬화)로 대체하며
  * repo.ts에서 파싱을 캡슐화하므로 추후 Prisma/PostgreSQL 전환 시
  * repo.ts만 교체하면 된다.

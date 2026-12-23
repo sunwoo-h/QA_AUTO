@@ -364,7 +364,7 @@ export function createRepo(db: Database.Database) {
     db.prepare('DELETE FROM runs WHERE id = ?').run(id);
   }
 
-  /** 직전 완료 Run (결과 diff 용, FR-6.3) */
+  /** 직전 완료 Run (결과 diff 용) */
   function previousCompletedRun(siteProfileId: string, beforeCreatedAt: string): Run | null {
     const r = db
       .prepare(

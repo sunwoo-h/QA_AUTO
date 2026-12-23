@@ -2,7 +2,7 @@
   "name": "oneweb-qa",
   "private": true,
   "version": "1.0.0",
-  "description": "OneWeb QA 자동화 웹서비스 (PRD v1.0)",
+  "description": "OneWeb QA 자동화 웹서비스",
   "workspaces": [
     "packages/shared",
     "apps/api",

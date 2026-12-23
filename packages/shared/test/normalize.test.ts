@@ -13,7 +13,7 @@ import {
   suggestSemanticName,
 } from '../src/normalize.js';
 
-describe('normalizeUrl (FR-1.1)', () => {
+describe('normalizeUrl', () => {
   it('host를 소문자화한다', () => {
     expect(normalizeUrl('https://WWW.KIA.COM/it/it')).toBe('https://www.kia.com/it/it');
   });
@@ -30,7 +30,7 @@ describe('normalizeUrl (FR-1.1)', () => {
     expect(normalizeUrl('https://www.kia.com/it/it#section')).toBe('https://www.kia.com/it/it');
   });
 
-  it('noise param을 제거한다 (FR-1.2)', () => {
+  it('noise param을 제거한다', () => {
     expect(
       normalizeUrl('https://www.kia.com/it/it?utm_source=fb&gclid=abc&fbclid=x&mc_cid=1&_ga=2'),
     ).toBe('https://www.kia.com/it/it');
@@ -89,7 +89,7 @@ describe('pathPatternOf / paramsOf', () => {
   });
 });
 
-describe('inferIdentityParams (FR-1.3, AC-2)', () => {
+describe('inferIdentityParams', () => {
   it('서로 다른 값이 2개 이상 관측된 파라미터를 후보로 등록한다', () => {
     const urls = [
       'https://www.kia.com/build-yours?localTrimNo=29&vehicleModelNo=8',
@@ -108,7 +108,7 @@ describe('inferIdentityParams (FR-1.3, AC-2)', () => {
   });
 });
 
-describe('classifyLink (FR-2.4)', () => {
+describe('classifyLink', () => {
   const base = {
     baseUrl: 'https://www.kia.com/it/it',
     scopeRules: { include: ['/it/it*'], exclude: ['/it/it/private*'] },
@@ -145,7 +145,7 @@ describe('classifyLink (FR-2.4)', () => {
   });
 });
 
-describe('suggestSemanticName (G4)', () => {
+describe('suggestSemanticName', () => {
   it('알려진 세그먼트는 한국어 명칭을 제안한다', () => {
     expect(
       suggestSemanticName('/it/it/commerce/online-sales/configurator/build-yours'),
@@ -209,7 +209,7 @@ describe('isLikelyBotBlocked (외부 링크 봇 차단 판별)', () => {
   });
 });
 
-describe('abstractPathPatterns (FR-1.4, 경로 기반 라우팅 유형화)', () => {
+describe('abstractPathPatterns (경로 기반 라우팅 유형화)', () => {
   it('중간 세그먼트 값만 다른 형제 경로를 * 패턴으로 병합한다 (모델×탭 격자)', () => {
     const paths = [
       '/de/modelle/picanto/entdecken',

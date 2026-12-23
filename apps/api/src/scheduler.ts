@@ -1,5 +1,5 @@
 /**
- * 주기 실행 스케줄러 (FR-8.5, FR-3.4)
+ * 주기 실행 스케줄러
  * 예약 실행은 저장된 승인 설정(기존 템플릿)을 그대로 사용하고,
  * 신규 템플릿은 자동 포함하지 않는다 — Needs Review 배지로만 표시.
  */
@@ -55,7 +55,7 @@ async function executeScheduledRun(ctx: RouteContext, scheduleId: string): Promi
   const after = repo.getRun(run.id);
   if (after?.status !== 'AWAITING_APPROVAL') return; // 취소/실패 시 중단
 
-  // FR-3.4: 기존(승인 이력이 있는) 템플릿만 자동 승인. 신규 템플릿은 제외.
+  // 기존(승인 이력이 있는) 템플릿만 자동 승인. 신규 템플릿은 제외.
   const approved = repo
     .listTemplates(schedule.siteProfileId)
     .filter((t) => t.createdAt < run.createdAt)

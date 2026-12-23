@@ -1,8 +1,8 @@
 /**
- * AI 요약 레이어 (FR-7.x)
- * - Run COMPLETED 후 비동기 후처리로만 동작 (실행 경로 밖, 4.1 설계 원칙)
- * - 판정(verdict)은 절대 변경하지 않음 — 프롬프트 명시 + 후처리 검증 (FR-7.5, NG2)
- * - JSON 파싱 실패 시 1회 재시도, 그래도 실패하면 규칙 기반 리포트만 노출 (FR-7.4)
+ * AI 요약 레이어
+ * - Run COMPLETED 후 비동기 후처리로만 동작 (실행 경로 밖)
+ * - 판정(verdict)은 절대 변경하지 않음 — 프롬프트 명시 + 후처리 검증
+ * - JSON 파싱 실패 시 1회 재시도, 그래도 실패하면 규칙 기반 리포트만 노출
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { createAiClient } from './ai-client.js';
@@ -163,7 +163,7 @@ export async function generateAISummaries(deps: WorkerDeps, runId: string): Prom
         '문장에 긴 줄표(U+2014) 기호를 쓰지 말고 쉼표나 마침표로 끊어 써라.',
       user: `다음 QA 실행 결과를 바탕으로 아래 JSON 스키마에 맞는 비즈니스 요약을 작성해라. 긴급도가 높은 문제 위주로 요약해라.\n스키마:\n${businessSchemaHint}\n\n입력 데이터:\n${JSON.stringify(context, null, 2)}`,
     });
-    // verdict 변조 검증 (FR-7.5, AC-9): 집계 수치가 원본과 일치해야 함
+    // verdict 변조 검증: 집계 수치가 원본과 일치해야 함
     const counts = (business as { verdictCounts?: Record<string, number> }).verdictCounts;
     if (
       !counts ||
@@ -172,7 +172,7 @@ export async function generateAISummaries(deps: WorkerDeps, runId: string): Prom
       counts.needsReview !== verdictCounts.needsReview ||
       counts.pass !== verdictCounts.pass
     ) {
-      throw new Error('verdict 집계 불일치 - AI 출력 검증 실패 (FR-7.5)');
+      throw new Error('verdict 집계 불일치 - AI 출력 검증 실패');
     }
     repo.upsertSummary({ runId, audience: 'BUSINESS', status: 'DONE', content: business, model: modelId() });
     emit({ type: 'summary.done', runId, audience: 'BUSINESS' });
@@ -181,7 +181,7 @@ export async function generateAISummaries(deps: WorkerDeps, runId: string): Prom
     log(`비즈니스 요약 실패: ${(err as Error).message}`);
   }
 
-  // ---- Jira 티켓 초안 (FAIL 항목만, FR-7.3) ----
+  // ---- Jira 티켓 초안 (FAIL 항목만) ----
   if (!ENABLE_JIRA_DRAFT) {
     // 추후 업데이트 예정 — AI 호출 없이 스킵 처리 (UI 탭에는 안내 문구 표시)
     repo.upsertSummary({ runId, audience: 'JIRA_DRAFT', status: 'SKIPPED' });
@@ -209,7 +209,7 @@ export async function generateAISummaries(deps: WorkerDeps, runId: string): Prom
           '반드시 유효한 JSON만 출력해라.',
         user: `다음 FAIL 항목들로 Jira 티켓 초안을 작성해라.\n스키마:\n${jiraSchemaHint}\n\nFAIL 항목:\n${JSON.stringify(failFindings, null, 2)}`,
       });
-      // 검증: 티켓의 findingIds가 실제 FAIL finding만 참조하는지 (FR-7.5)
+      // 검증: 티켓의 findingIds가 실제 FAIL finding만 참조하는지
       const failIds = new Set(failFindings.map((f) => f.id));
       const tickets = (jira as { tickets?: { findingIds?: string[] }[] }).tickets ?? [];
       for (const ticket of tickets) {
@@ -224,7 +224,7 @@ export async function generateAISummaries(deps: WorkerDeps, runId: string): Prom
   }
 }
 
-/** JSON 강제 + 파싱 실패 시 1회 재시도 (FR-7.4) */
+/** JSON 강제 + 파싱 실패 시 1회 재시도 */
 async function callWithJsonRetry(
   client: Anthropic,
   prompt: { system: string; user: string },
@@ -317,7 +317,7 @@ export async function suggestTemplateNames(args: {
   }
 }
 
-/* ================= AI 검사 시나리오 초안 (FR-7 확장) =================
+/* ================= AI 검사 시나리오 초안 =================
    사용자의 한국어 요청 + 대표 페이지에서 관찰한 "실제 화면 텍스트"를 근거로
    checkScenarios 초안을 생성한다. 판정 규칙 자체는 만들지 않는다 - 어디까지나
    폼에 채워질 초안이며, 스키마 검증을 통과해야 하고 최종 저장은 사람이 한다. */

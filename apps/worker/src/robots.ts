@@ -1,5 +1,5 @@
 /**
- * robots.txt 존중 (FR-2.7) + sitemap.xml 시드 병합 (FR-2.3)
+ * robots.txt 존중 + sitemap.xml 시드 병합
  * 외부 라이브러리 없이 단순 파서로 구현.
  */
 import { QA_USER_AGENT } from './ua.js';

@@ -1,5 +1,5 @@
 /**
- * Run 진행 상황 SSE 허브 (FR-8.3).
+ * Run 진행 상황 SSE 허브.
  * 워커가 emit()을 호출하면 해당 run을 구독 중인 모든 SSE 클라이언트에 전달된다.
  */
 import { EventEmitter } from 'node:events';

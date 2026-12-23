@@ -1,5 +1,5 @@
 /**
- * 운영 안전 세이프가드 (NG1, NFR-1)
+ * 운영 안전 세이프가드
  * - 모든 form submit 이벤트를 문서 캡처 단계에서 차단
  * - HTMLFormElement.submit / requestSubmit 프로그래매틱 호출 무력화
  * L4 스텝 스키마에 입력·제출 액션이 없는 것(1차 방어)에 더한 2차 방어선.

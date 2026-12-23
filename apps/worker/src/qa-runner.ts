@@ -1,8 +1,8 @@
 /**
  * QA Run 오케스트레이터
- * - 승인된 템플릿 → 샘플링 적용 → QA Job 생성 (페이지 = 잡 1개, 4.1 설계 원칙)
- * - 동시성 제어 + 잡당 최대 2회 재시도 (NFR-4)
- * - 완료 후: 결과 diff (FR-6.3) → LinkCheck(FULL) → 통계 → AI 요약 트리거
+ * - 승인된 템플릿 → 샘플링 적용 → QA Job 생성 (페이지 = 잡 1개)
+ * - 동시성 제어 + 잡당 최대 2회 재시도
+ * - 완료 후: 결과 diff → LinkCheck(FULL) → 통계 → AI 요약 트리거
  */
 import { chromium, type Browser } from 'playwright';
 import {
@@ -93,7 +93,7 @@ export async function runQa(
     return out;
   };
 
-  // ---- 잡 목록 생성 (범위 매핑 FR-4.1, AC-3) ----
+  // ---- 잡 목록 생성 (범위 매핑) ----
   // 현재 Scope 규칙으로 한 번 더 필터 — 탐색 이후 제외 패턴이 바뀌었거나
   // 옛 인스턴스가 남아 있어도 범위 밖 페이지는 검사하지 않는다 (이중 방어).
   let scopeFiltered = 0;
@@ -290,7 +290,7 @@ export async function runQa(
     return;
   }
 
-  // ---- LinkCheck (FULL 범위에서만, FR-4.1) ----
+  // ---- LinkCheck (FULL 범위에서만) ----
   if (run.scopeLevel === 'FULL') {
     try {
       await runLinkChecks(deps, runId);
@@ -299,7 +299,7 @@ export async function runQa(
     }
   }
 
-  // ---- 결과 diff (FR-6.3, AC-7) ----
+  // ---- 결과 diff ----
   try {
     applyDiffTags(deps, runId);
   } catch (err) {
@@ -441,7 +441,7 @@ export async function runQa(
 }
 
 /**
- * 직전 완료 Run 대비 diff 태그 부여 (FR-6.3)
+ * 직전 완료 Run 대비 diff 태그 부여
  * 키: normalizedUrl + checkId
  */
 export function applyDiffTags(deps: WorkerDeps, runId: string): void {

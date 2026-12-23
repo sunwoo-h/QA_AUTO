@@ -1,4 +1,4 @@
-/** 실행 시작 화면 (FR-8.1) — 실행 이력은 결과 탭(ResultsPage)에서 조회 */
+/** 실행 시작 화면 — 실행 이력은 결과 탭(ResultsPage)에서 조회 */
 import { Fragment, useEffect, useState, type CSSProperties } from 'react';
 import type { PageTemplate, Run, ScopeLevel, SiteProfile } from '@oneweb-qa/shared';
 import { api } from '../api';

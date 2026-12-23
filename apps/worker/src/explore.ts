@@ -1,5 +1,5 @@
 /**
- * SPA 클릭 탐색 (FR-2.2 보강)
+ * SPA 클릭 탐색 (보강)
  *
  * 문제: SPA 사이트는 카드·버튼 클릭(JS 라우팅)으로만 이동 가능한 페이지가 많아
  * a[href] 수집만으로는 링크를 놓친다 (예: 차종 목록의 "Configuratore" 버튼).
@@ -9,7 +9,7 @@
  * 가로채(route.abort) URL만 기록하고 페이지를 떠나지 않으므로 빠르고 안전하다.
  * SPA(pushState) 내비게이션은 URL 변화를 감지한 뒤 goBack으로 복귀한다.
  *
- * 안전 원칙(NG1): 제출·구매·로그인·삭제류 텍스트는 클릭하지 않으며(DENY),
+ * 안전 원칙: 제출·구매·로그인·삭제류 텍스트는 클릭하지 않으며(DENY),
  * form submit은 브라우저 레벨에서 차단되어 있다(installSafeguards).
  */
 import type { Page, Route } from 'playwright';

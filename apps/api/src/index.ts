@@ -52,7 +52,7 @@ async function main(): Promise<void> {
     log: (message) => console.log(`[worker] ${message}`),
   };
 
-  // 기본 Site Profile 시드 (최초 실행 시 Kia Italy 예시 생성 — PRD AC-1/AC-2 기준)
+  // 기본 Site Profile 시드 (최초 실행 시 Kia Italy 예시 생성)
   if (repo.listProfiles().length === 0) {
     repo.createProfile({
       name: 'Kia Italy',
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
     });
   }
 
-  // 증적 보존 정책 (NFR-5): 90일 지난 스크린샷/Trace 삭제
+  // 증적 보존 정책: 90일 지난 스크린샷/Trace 삭제
   cleanupOldEvidence(90);
 
   reloadSchedules({ repo, deps });

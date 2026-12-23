@@ -1,4 +1,4 @@
-/** 설정 화면 (FR-8.5): Site Profile CRUD · DATA_ISSUE 시그니처 · 템플릿 검사 정의 · 스케줄 */
+/** 설정 화면: Site Profile CRUD · DATA_ISSUE 시그니처 · 템플릿 검사 정의 · 스케줄 */
 import { useCallback, useEffect, useState } from 'react';
 import type { CheckScenarios, L4Action, PageTemplate, Schedule, SiteProfile } from '@oneweb-qa/shared';
 import { api } from '../api';

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { validateCheckScenarios, validateL4Scenario } from '../src/scenario.js';
 import type { L4Scenario, L4Step } from '../src/types.js';
 
-describe('validateL4Scenario (AC-8, NG1)', () => {
+describe('validateL4Scenario', () => {
   it('정상 시나리오는 통과한다', () => {
     const scenario: L4Scenario = {
       scenario: 'configurator-flow',
@@ -87,7 +87,7 @@ describe('validateCheckScenarios', () => {
     expect(result.ok).toBe(false);
   });
 
-  it('PRD 예시 checkScenarios가 통과한다', () => {
+  it('예시 checkScenarios가 통과한다', () => {
     const result = validateCheckScenarios({
       L2: [{ checkId: 'component.priceArea', selector: "[data-qa='price-summary']", required: true }],
       L3: [{ checkId: 'price.format', selector: '.price-value', rule: 'currency:EUR' }],

@@ -1,6 +1,6 @@
 /**
- * 페이지 1개에 대한 L0~L4 검사 실행 엔진 (FR-4.x)
- * 판정(Pass/Fail)은 전부 이 파일의 규칙 코드가 수행한다 — AI 개입 없음 (NG2).
+ * 페이지 1개에 대한 L0~L4 검사 실행 엔진
+ * 판정(Pass/Fail)은 전부 이 파일의 규칙 코드가 수행한다 — AI 개입 없음.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -85,7 +85,7 @@ export interface PageQAOptions {
   onGuideProgress?: (message: string) => void;
 }
 
-/** 통화 형식 검증 정규식 (locale 기반, FR-4.2 rule: "currency:EUR" 등) */
+/** 통화 형식 검증 정규식 (locale 기반, rule: "currency:EUR" 등) */
 const CURRENCY_PATTERNS: Record<string, RegExp> = {
   EUR: /(€\s?\d{1,3}(?:[.\s]\d{3})*(?:,\d{1,2})?)|(\d{1,3}(?:[.\s]\d{3})*(?:,\d{1,2})?\s?€)/,
   USD: /\$\s?\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?/,
@@ -350,7 +350,7 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
       }
     }
 
-    /* ---------- 콘텐츠 지문 + 변경 감지 (FR-6.1~6.2) ---------- */
+    /* ---------- 콘텐츠 지문 + 변경 감지 ---------- */
     try {
       const bodyText: string = await page.evaluate(() => document.body?.innerText ?? '');
       fingerprint = computeFingerprint(bodyText);
@@ -614,7 +614,7 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
       await runL4(page, template.checkScenarios, findings);
     }
 
-    /* ---------- DATA_ISSUE 시그니처 (FR-5.1~5.2) ---------- */
+    /* ---------- DATA_ISSUE 시그니처 ---------- */
     await applyDataIssueSignatures(page, profile, findings);
 
     /* ---------- 오버레이(모달) 탐색 검사 ----------
@@ -663,7 +663,7 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
   }
 
   async function finish(): Promise<PageQAResult> {
-    // FAIL/DATA_ISSUE/NEEDS_REVIEW 발생 시 전체 페이지 스크린샷 (FR-4.3) — 정밀 재검사는 항상
+    // FAIL/DATA_ISSUE/NEEDS_REVIEW 발생 시 전체 페이지 스크린샷 — 정밀 재검사는 항상
     const needEvidence = opts.deepMode ? findings.length > 0 : findings.some((f) => f.verdict !== 'PASS');
     if (needEvidence) {
       try {
@@ -682,7 +682,7 @@ export async function executePageQA(opts: PageQAOptions): Promise<PageQAResult> 
         /* 스크린샷 실패는 치명적이지 않음 */
       }
     }
-    // L4 Trace 저장 (FR-4.3) — 정밀 재검사는 전 항목에 Trace 연결
+    // L4 Trace 저장 — 정밀 재검사는 전 항목에 Trace 연결
     if (wantTrace) {
       const key = path.join('traces', opts.runId, `${opts.jobId}.zip`);
       const filePath = path.join(storageDir, key);
@@ -737,7 +737,7 @@ async function runL2(
       detail: { selector: check.selector, found: count },
     });
   }
-  // 템플릿별 필수 컴포넌트 (선언형, FR-4.2) — 셀렉터 또는 화면 텍스트로 지정
+  // 템플릿별 필수 컴포넌트 (선언형) — 셀렉터 또는 화면 텍스트로 지정
   for (const check of scenarios.L2 ?? []) {
     const count = await targetLocator(page, check).count().catch(() => 0);
     const required = check.required !== false;
@@ -1286,7 +1286,7 @@ async function runL3(
         level: 'L3',
         checkId: check.checkId,
         verdict: 'NEEDS_REVIEW',
-        detail: { note: `알 수 없는 규칙: ${check.rule} - 자동 판정 불가 (FR-5.1)` },
+        detail: { note: `알 수 없는 규칙: ${check.rule} - 자동 판정 불가` },
       });
     }
   }
@@ -1296,7 +1296,7 @@ async function runL3(
 
 async function runL4(page: Page, scenarios: CheckScenarios, findings: PendingFinding[]): Promise<void> {
   for (const scenario of scenarios.L4 ?? []) {
-    // 방어적 재검증: 저장 시 검증됐어도 실행 직전 한 번 더 (NFR-1)
+    // 방어적 재검증: 저장 시 검증됐어도 실행 직전 한 번 더
     const validation = validateL4Scenario(scenario);
     if (!validation.ok) {
       findings.push({
@@ -1397,9 +1397,9 @@ async function applyDataIssueSignatures(
     level: 'L3',
     checkId: 'data.signature',
     verdict: 'DATA_ISSUE',
-    detail: { matched, note: '테스트 데이터 부족 시그니처 검출 - 사이트 결함 아님 (FR-5.1)' },
+    detail: { matched, note: '테스트 데이터 부족 시그니처 검출 - 사이트 결함 아님' },
   });
-  // 데이터 부족 상황에서 발생한 L2/L3 FAIL은 DATA_ISSUE로 재분류 (AC-5)
+  // 데이터 부족 상황에서 발생한 L2/L3 FAIL은 DATA_ISSUE로 재분류
   for (const f of findings) {
     if ((f.level === 'L2' || f.level === 'L3') && f.verdict === 'FAIL') {
       f.verdict = 'DATA_ISSUE';

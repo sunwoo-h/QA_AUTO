@@ -1,4 +1,4 @@
-/** Run 상세 — 승인 프리뷰(FR-8.2) / 모니터링(FR-8.3) / 결과(FR-8.4) */
+/** Run 상세 — 승인 프리뷰 / 모니터링 / 결과 */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { AISummary, Finding, LinkCheck, PageTemplate, QAJob, Run, WebVitalMetric, WebVitalRating } from '@oneweb-qa/shared';
 import { WEB_VITAL_THRESHOLDS } from '@oneweb-qa/shared';
@@ -352,7 +352,7 @@ function LogToggle({ feed }: { feed: FeedEntry[] }) {
   );
 }
 
-/* ================= 범위 승인 (FR-8.2) ================= */
+/* ================= 범위 승인 ================= */
 
 /** 구조 지문 병합 제안 — 화면 구조가 동일한 경로들을 하나의 유형으로 묶자는 제안.
  *  저장하면 프로필 규칙(paramRules.pathMergeGroups)이 되어 다음 탐색부터 결정적으로 적용된다. */
@@ -710,7 +710,7 @@ function ApprovalView({ run, onApproved }: { run: Run; onApproved: () => void })
   );
 }
 
-/* ================= 실행 중 (FR-8.3) ================= */
+/* ================= 실행 중 ================= */
 
 function RunningView({ run, feed }: { run: Run; feed: FeedEntry[] }) {
   const pct = run.stats.jobsTotal ? Math.round((run.stats.jobsDone / run.stats.jobsTotal) * 100) : 0;
@@ -783,7 +783,7 @@ function QaMotion() {
   );
 }
 
-/* ================= 결과 (FR-8.4) ================= */
+/* ================= 결과 ================= */
 
 /**
  * 검사 불능 페이지 안내 — 판정(4분류)과 구분되는 별도 상태.

@@ -1,10 +1,10 @@
 /**
- * URL 정규화 / 링크 분류 / 템플릿 그룹핑 — 순수 함수 (FR-1.x)
+ * URL 정규화 / 링크 분류 / 템플릿 그룹핑 — 순수 함수
  * 외부 의존성 없이 동작하며 단위 테스트 대상.
  */
 import type { LinkCategory, ParamRules } from './types.js';
 
-/** noise param 기본 목록 (FR-1.2) */
+/** noise param 기본 목록 */
 export const DEFAULT_NOISE_PARAMS = ['utm_*', 'gclid', 'fbclid', 'mc_*', '_ga'];
 
 /** 간단 glob 매칭: `*` 는 임의 문자열, 그 외는 리터럴 (대소문자 무시) */
@@ -27,7 +27,7 @@ export function isNoiseParam(key: string, rules?: ParamRules): boolean {
 }
 
 /**
- * URL 정규화 (FR-1.1)
+ * URL 정규화
  * - host 소문자화
  * - fragment 제거
  * - trailing slash 제거 (루트 "/" 제외)
@@ -66,7 +66,7 @@ const MIN_MID_SIBLINGS = 3;
 const MIN_LAST_SIBLINGS = 6;
 
 /**
- * 경로 세그먼트 추상화 — 경로 기반 라우팅 유형화 (FR-1.4)
+ * 경로 세그먼트 추상화 — 경로 기반 라우팅 유형화
  *
  * 식별자가 쿼리가 아닌 경로 세그먼트에 들어가는 사이트
  * (예: /de/modelle/picanto/entdecken vs /de/modelle/stonic/entdecken)를 위해,
@@ -129,7 +129,7 @@ export function paramsOf(normalizedUrl: string): Record<string, string> {
 }
 
 /**
- * identity param 자동 추론 (FR-1.3)
+ * identity param 자동 추론
  * 같은 pathPattern에서 같은 param 키에 서로 다른 값이 2개 이상 관측되면 후보로 등록.
  */
 export function inferIdentityParams(normalizedUrls: string[]): string[] {
@@ -154,7 +154,7 @@ export interface LinkClassifyInput {
 }
 
 /**
- * 링크 4분류 (FR-2.4)
+ * 링크 4분류
  * ① ONEWEB_IN_SCOPE: base와 같은 host + include 매칭 + exclude 비매칭 → 재귀 탐색
  * ② ONEWEB_OUT_SCOPE: 같은 host지만 scope 밖
  * ③ LEGACY: legacyDomains 목록의 host
@@ -237,7 +237,7 @@ export function mergeGroupPattern(paths: string[]): string {
   return '/' + (prefix ? prefix + '/' : '') + '{' + rest.join(',') + '}';
 }
 
-/** pathPattern에서 사람이 읽을 시맨틱 명칭 초안 생성 (사용자 수정 가능, G4) */
+/** pathPattern에서 사람이 읽을 시맨틱 명칭 초안 생성 (사용자 수정 가능) */
 export function suggestSemanticName(pathPattern: string): string {
   const segments = pathPattern.split('/').filter(Boolean);
   if (segments.length === 0) return '홈';

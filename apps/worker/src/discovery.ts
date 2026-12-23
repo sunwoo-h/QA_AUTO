@@ -1,5 +1,5 @@
 /**
- * Discovery Job — BFS 크롤링으로 템플릿 인벤토리 생성 (FR-2.x)
+ * Discovery Job — BFS 크롤링으로 템플릿 인벤토리 생성
  */
 import { chromium, type Browser, type Page } from 'playwright';
 import {
@@ -120,7 +120,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
 
   const robots: RobotsRules | null = profile.ignoreRobots ? null : await loadRobots(profile.baseUrl);
 
-  // 시드: 시작 URL + sitemap.xml 병합 (FR-2.3)
+  // 시드: 시작 URL + sitemap.xml 병합
   const seeds = [...run.startUrls];
   // robots.txt에 전 마켓 사이트맵이 수십 개 등재된 사이트(kia.com 등)가 있으므로,
   // 프로필 범위에 해당하는 사이트맵만 골라 fetch한다 — 무관 마켓 fetch 연발은
@@ -189,7 +189,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
   // 같은 템플릿이라도 버튼의 목적지는 인스턴스마다 다를 수 있으므로(예: 항목별 상세로 가는 CTA),
   // 탐색 한도를 넘긴 나머지 인스턴스에서는 이 그룹만 눌러보는 경량 탐색으로 목적지를 수집한다.
   const productiveGroupsByPattern = new Map<string, Set<string>>();
-  // locale 자동 감지: 페이지별 감지값 다수결 (FR-8.5 설정 자동화)
+  // locale 자동 감지: 페이지별 감지값 다수결 (설정 자동화)
   const localeVotes = new Map<string, number>();
 
   // ---- 유형 인지 크롤 예산 ----
@@ -309,7 +309,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
     });
     await installSafeguards(context);
 
-    // 동시 컨텍스트 수만큼 워커 페이지로 큐 소비 (FR-2.5)
+    // 동시 컨텍스트 수만큼 워커 페이지로 큐 소비
     const workers: Promise<void>[] = [];
     let active = 0;
 
@@ -470,7 +470,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
           return true;
         }
       }
-      // SPA 대응: 로드 완료 후 DOM 안정화 대기 (FR-2.2)
+      // SPA 대응: 로드 완료 후 DOM 안정화 대기
       // networkidle은 트래킹이 많은 사이트에서 매번 타임아웃까지 기다리게 되어 DOM 관찰로 대체
       await page.waitForLoadState('load', { timeout: 10000 }).catch(() => {});
       await waitForDomStable(page, 4000);
@@ -606,7 +606,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
         return out;
       });
 
-      // SPA 클릭 탐색: 앵커 없이 JS 클릭으로만 이동 가능한 링크 수집 (FR-2.2)
+      // SPA 클릭 탐색: 앵커 없이 JS 클릭으로만 이동 가능한 링크 수집
       if (willExplore) {
         exploredByPattern.set(pattern, exploredCount + 1);
         let dead = deadGroupsByPattern.get(pattern);
@@ -678,7 +678,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
           visited.add(normalized);
           queue.push({ url: normalized, depth: item.depth + 1 });
         } else {
-          // ②③④는 진입하지 않고 LinkCheck 대상으로만 기록 (FR-2.4)
+          // ②③④는 진입하지 않고 LinkCheck 대상으로만 기록
           const cleaned = absolute.split('#')[0];
           if (!outLinks.has(cleaned)) outLinks.set(cleaned, category);
         }
@@ -733,7 +733,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
     );
   }
 
-  // ---- 경로 세그먼트 추상화: 경로 기반 라우팅 유형화 (FR-1.4) ----
+  // ---- 경로 세그먼트 추상화: 경로 기반 라우팅 유형화 ----
   // 식별자가 쿼리가 아닌 경로에 들어가는 사이트(/modelle/picanto/entdecken 등)는
   // pathname만으로는 전부 다른 유형이 되므로, 전체 관측 경로를 보고 병합 패턴을 계산한다.
   const abstractMap = abstractPathPatterns([...observedByPattern.keys()], basePath);
@@ -757,7 +757,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
     log(`경로 유형 병합: ${target} ← 경로 ${count}개 (세그먼트 값만 다른 형제 페이지)`);
   }
 
-  // ---- 템플릿 인벤토리 생성 (FR-2.6) ----
+  // ---- 템플릿 인벤토리 생성 ----
   const createdTemplates: { id: string; pathPattern: string }[] = [];
   for (const [pattern, urlSet] of mergedByPattern.entries()) {
     const urls = [...urlSet];
@@ -773,7 +773,7 @@ export async function runDiscovery(deps: WorkerDeps, runId: string): Promise<voi
       });
       createdTemplates.push({ id: template.id, pathPattern: pattern });
     } else if (inferredIdentity.length > template.identityParams.length) {
-      // 새로 관측된 identity 후보 병합 (프리뷰에서 사용자가 확정/해제 가능, FR-1.3)
+      // 새로 관측된 identity 후보 병합 (프리뷰에서 사용자가 확정/해제 가능)
       const merged = [...new Set([...template.identityParams, ...inferredIdentity])].sort();
       repo.updateTemplate(template.id, { identityParams: merged });
       template = repo.getTemplate(template.id)!;

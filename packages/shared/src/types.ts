@@ -1,5 +1,5 @@
 /**
- * OneWeb QA 자동화 — 도메인 타입 정의 (PRD 5장 데이터 모델 기준)
+ * OneWeb QA 자동화 — 도메인 타입 정의
  */
 
 export type ScopeLevel = 'QUICK' | 'CORE' | 'EXTENDED' | 'FULL';
@@ -30,7 +30,7 @@ export type SamplingStrategy = 'ALL' | 'SAMPLE_N';
  *  ALL: 검사 대상 페이지 전부.  규칙 기반 검사(L0~L4)에는 영향을 주지 않는다 - 그쪽은 samplingStrategy를 따른다. */
 export type GuideSampling = 'REPRESENTATIVE' | 'ALL';
 
-/** 범위 → 실행 레벨 매핑 (FR-4.1) */
+/** 범위 → 실행 레벨 매핑 */
 export const SCOPE_LEVELS: Record<ScopeLevel, CheckLevel[]> = {
   QUICK: ['L0', 'L1'],
   CORE: ['L0', 'L1', 'L2'],
@@ -78,7 +78,7 @@ export const DEFAULT_SAFETY_CAPS: SafetyCaps = {
   explorePagesPerTemplate: 2,
 };
 
-/** DATA_ISSUE 시그니처 (FR-5.2) */
+/** DATA_ISSUE 시그니처 */
 export interface DataIssueSignature {
   id: string;
   /** 페이지 본문에서 찾을 텍스트 (부분 일치) */
@@ -261,7 +261,7 @@ export interface Schedule {
   lastRunAt: string | null;
 }
 
-/* ---------- 선언형 검사 정의 (FR-4.2) ---------- */
+/* ---------- 선언형 검사 정의 ---------- */
 
 export interface L2Check {
   checkId: string;
@@ -283,7 +283,7 @@ export interface L3Check {
 
 /**
  * L4 스텝 액션 화이트리스트.
- * NG1/NFR-1: submit·개인정보 입력(type/fill) 계열은 스키마 자체에 존재하지 않는다.
+ * 안전 원칙: submit·개인정보 입력(type/fill) 계열은 스키마 자체에 존재하지 않는다.
  */
 export const ALLOWED_L4_ACTIONS = [
   'click',

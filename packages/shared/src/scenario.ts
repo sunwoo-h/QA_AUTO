@@ -1,5 +1,5 @@
 /**
- * L4 시나리오 스키마 검증 (AC-8, NFR-1)
+ * L4 시나리오 스키마 검증
  * submit / 입력(type·fill) 계열 액션은 화이트리스트에 존재하지 않으므로
  * 정의 단계에서 거부된다.
  */
@@ -26,7 +26,7 @@ export function validateL4Scenario(scenario: L4Scenario): ValidationResult {
     const action = String((step as { action?: unknown }).action ?? '').toLowerCase();
     if (FORBIDDEN_KEYWORDS.some((kw) => action.includes(kw))) {
       errors.push(
-        `[${scenario.scenario}] step ${i + 1}: "${action}" 액션은 운영 안전 원칙(NG1)에 따라 금지되어 있습니다. ` +
+        `[${scenario.scenario}] step ${i + 1}: "${action}" 액션은 운영 안전 원칙에 따라 금지되어 있습니다. ` +
           '제출·입력 계열 액션은 정의할 수 없습니다.',
       );
       return;

@@ -1,5 +1,5 @@
 /**
- * REST API 라우트 (PRD 7장)
+ * REST API 라우트
  */
 import path from 'node:path';
 import fs from 'node:fs';
@@ -25,7 +25,7 @@ export interface RouteContext {
 export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): Promise<void> {
   const { repo, deps } = ctx;
 
-  // 단순 토큰 인증 (NFR-7): API_TOKEN이 설정된 경우에만 활성.
+  // 단순 토큰 인증: API_TOKEN이 설정된 경우에만 활성.
   // <img> 스크린샷·SSE·다운로드 링크는 요청 헤더를 못 붙이므로 쿠키 기반으로 동작한다
   // (로그인 성공 시 HttpOnly 쿠키 발급). 스크립트 호출용으로 Authorization 헤더도 함께 허용.
   const apiToken = process.env.API_TOKEN;
@@ -163,7 +163,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     return repo.listRuns(siteProfileId);
   });
 
-  // Run 생성 → Discovery 시작 (FR-8.1)
+  // Run 생성 → Discovery 시작
   // 탐색 URL은 프로필 설정(startUrls)에서 가져온다 — 실행 시 별도 입력 없음
   app.post('/api/runs', async (req, reply) => {
     const body = req.body as { siteProfileId?: string; scopeLevel?: ScopeLevel; excludeErrorPages?: boolean };
@@ -196,7 +196,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
       // 실행 단위 플래그라 run.stats에 보관한다 (탐색 종료 시 spread로 보존됨)
       repo.updateRun(run.id, { stats: { ...run.stats, excludeErrorPages: true } as never });
     }
-    // 비동기 잡: API는 등록만 하고 즉시 반환 (4.1 설계 원칙)
+    // 비동기 잡: API는 등록만 하고 즉시 반환
     runDiscovery(deps, run.id).catch((err) => {
       deps.log(`Discovery 오류: ${err.message}`);
       repo.updateRun(run.id, { status: 'FAILED', error: String(err.message).slice(0, 500) });
@@ -210,7 +210,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     return run ?? reply.code(404).send({ error: 'Run not found' });
   });
 
-  // 승인 프리뷰용 템플릿 트리 (FR-3.1)
+  // 승인 프리뷰용 템플릿 트리
   app.get('/api/runs/:id/templates', async (req, reply) => {
     const run = repo.getRun((req.params as { id: string }).id);
     if (!run) return reply.code(404).send({ error: 'Run not found' });
@@ -237,7 +237,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     });
   });
 
-  // 범위 승인 → QA 실행 시작 (FR-3.2, FR-3.3)
+  // 범위 승인 → QA 실행 시작
   app.post('/api/runs/:id/approve', async (req, reply) => {
     const runId = (req.params as { id: string }).id;
     const run = repo.getRun(runId);
@@ -253,7 +253,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     if (!body?.templateIds?.length) {
       return reply.code(400).send({ error: '승인할 templateIds가 필요합니다.' });
     }
-    // "이 설정 저장" → PageTemplate에 샘플링 반영해 다음 주기 실행에 재사용 (FR-3.3)
+    // "이 설정 저장" → PageTemplate에 샘플링 반영해 다음 주기 실행에 재사용
     if (body.saveSettings && body.samplingOverrides) {
       for (const o of body.samplingOverrides) {
         repo.updateTemplate(o.templateId, {
@@ -343,7 +343,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     return eventHub.getHistory(runId);
   });
 
-  // SSE 진행 스트림 (FR-8.3)
+  // SSE 진행 스트림
   app.get('/api/runs/:id/events', async (req, reply) => {
     const runId = (req.params as { id: string }).id;
     reply.raw.writeHead(200, {
@@ -363,7 +363,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     await new Promise(() => {}); // 연결 유지 (close 시 프로세스가 정리)
   });
 
-  // Findings 조회 (필터: verdict, level, templateId, diffTag — FR-8.4)
+  // Findings 조회 (필터: verdict, level, templateId, diffTag)
   app.get('/api/runs/:id/findings', async (req, reply) => {
     const runId = (req.params as { id: string }).id;
     if (!repo.getRun(runId)) return reply.code(404).send({ error: 'Run not found' });
@@ -466,13 +466,13 @@ export async function registerRoutes(app: FastifyInstance, ctx: RouteContext): P
     return repo.listInstances(templateId, true).map((i) => i.normalizedUrl);
   });
 
-  // 시맨틱 명칭·검사 시나리오·샘플링 수정 (FR-8.2, AC-8)
+  // 시맨틱 명칭·검사 시나리오·샘플링 수정
   app.patch('/api/templates/:id', async (req, reply) => {
     const body = req.body as Partial<PageTemplate>;
     if (body.checkScenarios) {
       const validation = validateCheckScenarios(body.checkScenarios as CheckScenarios);
       if (!validation.ok) {
-        // submit 계열 등 금지 액션은 스키마 검증 단계에서 거부 (AC-8)
+        // submit 계열 등 금지 액션은 스키마 검증 단계에서 거부
         return reply.code(400).send({ error: '검사 시나리오 검증 실패', details: validation.errors });
       }
     }

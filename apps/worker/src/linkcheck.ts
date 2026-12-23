@@ -1,5 +1,5 @@
 /**
- * LinkCheck — 외부/Legacy/Out-of-scope 링크 도달성 검사 (FR-4.4)
+ * LinkCheck — 외부/Legacy/Out-of-scope 링크 도달성 검사
  * HEAD 요청, 실패 시 GET 폴백. 동일 URL은 Run 내 1회만 검사(테이블 unique로 캐시).
  */
 import { QA_USER_AGENT } from './ua.js';
