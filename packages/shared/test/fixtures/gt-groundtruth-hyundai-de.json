@@ -1,0 +1,525 @@
+{
+ "baseUrl": "https://www.hyundai.com/de/de.html",
+ "rows": [
+  {
+   "url": "https://www.hyundai.com/de/de.html",
+   "docType": "Home",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/e-auto-foerderung.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle.html",
+   "docType": "PLP",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/inster.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/kona-elektro.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/ioniq-3.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/ioniq-5.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/ioniq-6.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/ioniq-9.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/ioniq-5-n.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/ioniq-6-n.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/staria-elektro.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/i10.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/i20.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/i30.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/i30-kombi.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/bayon.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/kona.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/tucson.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/kona-hybrid.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/tucson-hybrid.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/santa-fe-hybrid.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/staria.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/staria-7-sitzer.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/tucson-phev.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/santa-fe-plug-in-hybrid.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/nexo.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/modelle/concept-three.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/elektroautos.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/hybrid-autos.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/hybrid-autos/plug-in-hybrid-autos.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/suv.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/sportwagen.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/modelle/kleinwagen.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/konfigurator.html",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/probefahrt.html",
+   "docType": "Test Drive",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/broschueren.html",
+   "docType": "Price List / Brochure",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/aktionen-und-angebote.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/gewerbekunden/uebersicht.html",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/gewerbekunden/uebersicht/gewerbeleasing.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/gewerbekunden/uebersicht/kontakt.html",
+   "docType": "Contact Us",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/gebrauchtwagen/uebersicht.html",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/gebrauchtwagen/uebersicht/finanzieren.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/zubehoer/uebersicht.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/zubehoer/uebersicht/n.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/zubehoer/uebersicht/elektro.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/zubehoer/uebersicht/online-katalog.html",
+   "docType": "Price List / Brochure",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/zubehoer/uebersicht/broschueren.html",
+   "docType": "Price List / Brochure",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/zubehoer-broschueren.html",
+   "docType": "Price List / Brochure",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/zubehoer/uebersicht/saisonangebote.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/serviceleistungen/garantien.html",
+   "docType": "Warranty",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/angebote.html",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/entdecken-und-erwerben/haendlersuche.html",
+   "docType": "Find a Dealer",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/serviceleistungen/uebersicht.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/serviceleistungen/uebersicht/originalteile.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/serviceleistungen/uebersicht/batterie-check.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/connected-services/myhundai-app.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/connected-services/myhundai-app/digital-key.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/connected-services/myhundai-app/hyundai-bluelink.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/connected-services/amazon-music.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/connected-services/over-the-air-updates.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/connected-services/over-the-air-updates/karten-und-infotainment-updates.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/connected-services/over-the-air-updates/fahrzeug-software-updates.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/gut-informiert/anleitungen-und-datenblaetter.html",
+   "docType": "Owner's Manual",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/gut-informiert/anleitungen-und-datenblaetter/entsorgung.html",
+   "docType": "Owner's Manual",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/gut-informiert/anleitungen-und-datenblaetter/coc-duplikate.html",
+   "docType": "Owner's Manual",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/elektromobilitaet-entdecken.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/vorteile/umsteigen-lohnt.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/vorteile/umsteigen-lohnt/spass-und-komfort.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/vorteile/umsteigen-lohnt/sicherheit.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/vorteile/umsteigen-lohnt/wartung-service.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/laden/ladetechnologie.html",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/laden/ladetechnologie/zu-hause-laden.html",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/laden/ladetechnologie/unterwegs-laden.html",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/laden/ladetechnologie/wallbox.html",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/laden/ladetechnologie/bidirektionales-laden.html",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/laden/ladetechnologie/rekuperation.html",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/vorteile/elektrische-antriebe.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/erfahre__hyundai.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/sponsoring-und-events/fussball-sponsoring.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/unternehmen/karriere-bei-hyundai.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/unternehmen/karriere-bei-hyundai/karriere-im-autohaus.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/kontakt.html",
+   "docType": "Contact Us",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/unternehmen/haendler-werden.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/newsletter.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/service/sicherheit/sicherheit-der-naechsten-generation.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/unternehmen/ueber-hyundai.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/unternehmen/ueber-hyundai/hyundai-story.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/elektromobilitaet/vision-und-marke/ioniq-submarke.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/beratung-kauf/kennzahlen/eu-reifenkennzeichnung.html",
+   "docType": "Owner's Manual",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/compliance.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/eu-data-act.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/betroffenenrechte.html",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/erklaerung-zur-barrierefreiheit.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/barrieren-melden.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/sponsoring-und-events/motorsport.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/technologie-und-innovation/zukunftsmobilitaet.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/sponsoring-und-events/eintracht.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/sponsoring-und-events/eintracht/adler-shuttle.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/sponsoring-und-events/eintracht/eintracht-moments.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/sponsoring-und-events/legoland-kooperation.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/sponsoring-und-events/legoland-kooperation/erfahre-hyundai-tage.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/sponsoring-und-events/legoland-kooperation/kinderbereich.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/de/de/hyundai-welt/hyundai-erleben/hyundai-n.html",
+   "docType": "General",
+   "isCore": false
+  }
+ ]
+}

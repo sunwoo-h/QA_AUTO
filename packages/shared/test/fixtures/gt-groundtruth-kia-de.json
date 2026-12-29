@@ -1,0 +1,755 @@
+{
+ "baseUrl": "https://www.kia.com/de/",
+ "rows": [
+  {
+   "url": "https://www.kia.com/de/",
+   "docType": "Home",
+   "isCore": true
+  },
+  {
+   "url": "https://www.kia.com/de/probefahrt/",
+   "docType": "Test Drive",
+   "isCore": true
+  },
+  {
+   "url": "https://www.kia.com/de/angebote-anfragen/",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/haendlersuche/",
+   "docType": "Find a Dealer",
+   "isCore": true
+  },
+  {
+   "url": "https://www.kia.com/de/broschuere/",
+   "docType": "Price List / Brochure",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/kontakt/formular/",
+   "docType": "Contact Us",
+   "isCore": true
+  },
+  {
+   "url": "https://www.kia.com/de/newsletter/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/pbv-kontaktanfrage/",
+   "docType": "그 외 비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/guestbooking/anfrage/",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/datenschutz-und-cookie-richtlinie/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/picanto/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/stonic/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/ceed/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/xceed/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/ceed-sportswagon/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/k4/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/niro/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/sportage/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/sorento/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/ev2/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/ev3/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/ev4/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/ev5/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/ev6/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/ev6-gt/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/ev9/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/ev9-gt/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pv5-cargo/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pv5-passenger/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pv5-chassis-cab/entdecken/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/seltos/premiere/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/ev-gt-modelle/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/online-beratung/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/online-beratung/live-showroom-form/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/angebote/angebote/",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/specials/starter-deals/",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/specials/faststart/",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/sondermodelle-ultimate-edition/",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/specials/studentenangebote/",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/elektromobilitaet/ev-foerderung/",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.kia.com/de/specials/finanzierung-und-leasing/",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/specials/finanzierung-und-leasing/finanzierung/",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/specials/finanzierung-und-leasing/leasing/",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/specials/finanzierung-und-leasing/budgetrechner/",
+   "docType": "그 외 비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/entdecken/kia-drive/#/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/entdecken/kia-drive/#/search/results?lat=51.6149388613166&lng=7.6362875825464585&address=Bergkamen,+Nordrhein-Westfalen,+Deutschland&start=2026-04-24T11:00:00Z&end=2026-04-30T17:00:00Z",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/entdecken/kia-drive/#/faq",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/gebrauchtwagen/kia-certified-used/#/",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/gebrauchtwagen/kia-gebrauchtwagen/",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/gebrauchtwagen/kia-gebrauchtwagen/#/de/suchergebnisse",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/gebrauchtwagen/kia-gebrauchtwagen/#/de/autos-vergleichen",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/gebrauchtwagen/kia-gebrauchtwagen/#/de/wunschliste",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/gebrauchtwagen/kia-gebrauchtwagen/#/de/haendler-kontaktieren",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/gebrauchtwagen/kia-gebrauchtwagen/#/de/detailseite/da6c0334-6b5d-485c-96d0-a1579ee0405b",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/fahrzeuge/uebersicht/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/fahrzeuge/pv5-crew/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/fahrzeuge/pv7-concept/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/ueber/about-pbv/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/ueber/faq/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/solutions/",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/serviceangebote/angebote.html/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/solutions/kia-pleos-fleet/",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/solutions/kia-drive/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/solutions/kia-charge/",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/solutions/finance/",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/solutions/software/",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/solutions/service/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/business/",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/umbauten/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/umbauten/partnernetzwerk/",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/modelle/pbv-nutzfahrzeuge/kaufberater/",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/angebote/finanzierungsrechner/",
+   "docType": "그 외 비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/pbv-kontaktanfrage/#/",
+   "docType": "Contact Us",
+   "isCore": true
+  },
+  {
+   "url": "https://www.kia.com/de/firmenkunden/",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/firmenkunden/solutions-uebersicht/",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/business/business-solutions/#/de-de/dashboard",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/firmenkunden/ladeloesungen-fuer-firmen/",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/firmenkunden/connect/",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/firmenkunden/sonderfahrzeuge/",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/specials/fullserviceleasing/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/firmenkunden/ev9/",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/konnektivitaet/in-car-dienste/",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/konnektivitaet/uebersicht/",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/konnektivitaet/ota-updates/",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/elektromobilitaet/kia-app/",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/serviceangebote/angebote/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/serviceangebote/service-5plus/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/serviceangebote/mobilitaetsgarantie/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/serviceangebote/kia-fruehjahrsangebote/",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/serviceangebote/kia-care/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/service-und-wartung/uebersicht/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/service-und-wartung/hauptuntersuchung/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/service-und-wartung/serviceversprechen/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/service-und-wartung/rettungsblaetter/",
+   "docType": "Owner's Manual",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/teile-und-zubehoer/original-teile/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/teile-und-zubehoer/ersatzteile/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/teile-und-zubehoer/original-innenraumfilter/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/teile-und-zubehoer/original-wischerblaetter/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/kia-zubehoer/#/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/kia-zubehoer/#/?carId=34",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/teile-und-zubehoer/reifen-und-raeder/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/teile-und-zubehoer/winterkomplettraeder/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/teile-und-zubehoer/reifendruckkontrollsystem/",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/teile-und-zubehoer/original-oel/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/kia-collection/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/ev-services/ev-service/",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.kia.com/de/service/ev-services/12-volt-batterie/",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.kia.com/de/elektromobilitaet/kia-charge/",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/kia-altfahrzeugverwertung/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/garantien-und-anleitungen/7-jahre-garantie/",
+   "docType": "Warranty",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/garantien-und-anleitungen/navi-update/",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/garantien-und-anleitungen/warnleuchen/",
+   "docType": "Owner's Manual",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/garantien-und-anleitungen/bedienungsanleitungen/",
+   "docType": "Owner's Manual",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/service/reach-regulation/",
+   "docType": "Price List / Brochure",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/unternehmen/",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/unternehmen/made-in-europe/",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/unternehmen/compliance/",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/entdecken/",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/brand/unsere-bewegung/",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/entdecken/technologie/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/faq/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/entdecken/marke/markenbotschafter/",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/glossar/start/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/entdecken/marke/sponsoring/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/entdecken/technologie/rde/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/news-und-events/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/neue-modelle/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/presse/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/jobs-und-karriere/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/jobs-und-karriere/ueber-uns/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/jobs-und-karriere/kultur/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/jobs-und-karriere/benefits/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/jobs-und-karriere/offene-stellen/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/konzeptfahrzeuge/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/nachhaltigkeit/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/nachhaltigkeit/ocean-cleanup/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/nachhaltigkeit/national-geographic/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/inspiredbykia/",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/ueber-kia/entdecken/technologie/hda/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/specials/haendler-werden/",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/elektromobilitaet/elektrisch-fahren/",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.kia.com/de/elektromobilitaet/kia-charge/oeffentliches-laden/#/",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/elektromobilitaet/kia-charge/zu-hause-laden/",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/elektromobilitaet/kia-charge/im-unternehmen-laden/",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/specials/hybrid-und-elektroantriebe/e-mobilio/",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.kia.com/de/elektromobilitaet/foerderung/",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.kia.com/de/angebote/konfigurator/",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/barrierefreiheit/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/rechtliche-hinweise/",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.kia.com/de/impressum/",
+   "docType": "General",
+   "isCore": false
+  }
+ ]
+}

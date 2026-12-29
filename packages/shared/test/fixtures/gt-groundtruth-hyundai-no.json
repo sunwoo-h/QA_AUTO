@@ -1,0 +1,720 @@
+{
+ "baseUrl": "https://www.hyundai.com/no/no",
+ "rows": [
+  {
+   "url": "https://www.hyundai.com/no/no",
+   "docType": "Home",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/provekjoring.html",
+   "docType": "Test Drive",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/prisforesporsel.html",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/bil/lagerbil/search",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/hvorfor-velge-ioniq-9.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/bildesign-konsepter/konseptbiler/staria-camper.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/nyhetsbrev.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller.html",
+   "docType": "PLP",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/inster.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/ioniq-9.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/ioniq-5.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/ioniq-5-n.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/kona-electric.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/ioniq-6.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/ioniq-6-n.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/staria-electric.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/performance.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/konfigurator-bilmodeller.html",
+   "docType": "비대상",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/bil/hyundai-promise.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/bil/forhandlere.html",
+   "docType": "Find a Dealer",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/Kampanjer.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/ioniq-5-kampanjepris.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/leasing-ioniq-5.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/ioniq-5-kampanje.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/vintertilbehor-ioniq-5.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/leasing-ioniq-6.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/lan-ioniq-6.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/kona-electric-kampanjepris.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/leasing-nye-kona.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/bilaan-nye-kona.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/leasing-nye-inster.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/inster-kampanje.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/leasing-ioniq-9.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/kampanje/bilaan-ioniq-9.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/tjenester/bilfinansiering.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/bil/naeringssalg.html",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/tilbehor/tilleggsutstyr.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/ioniq-9/tilbeh%C3%B8r.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/ioniq-5/tilbehor.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/ioniq-5-n/tilbehor.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/kona-electric/tilbehor.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/inster/tilbeh%C3%B8r.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/tilbehor/tilleggsutstyr/takbokser.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/tilbehor/tilleggsutstyr/hundebur-bil.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/tilbehor/tilleggsutstyr/sykkelstativ.html#",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/tilbehor/tilleggsutstyr/ladeboks.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/service/bilservice/originalservice.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/service/bilservice/originalservice/originaldeler.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/service/bilservice/originalservice/dekkhotell.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/service/garanti/nybilgaranti.html",
+   "docType": "Warranty",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/tjenester/bilforsikring.html",
+   "docType": "Promotions & Offers",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/tilbehor/tilleggsutstyr/sykkelstativ.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/service/bilservice/originalservice/ac-service.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/service/tjenester/veihjelp.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/eie/myHyundai-app.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/eie/myHyundai-app/bluelink-tjenester.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/eie/myHyundai-app/vedlikehold-av-bilen.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/eie/bluelink-nettbutikk.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/eie/bluelink-nettbutikk/abonnementer.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/eie/bluelink-nettbutikk/digitale-funksjone-tjenester.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/bluelink.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/bluelink/live-tjenester.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/bluelink/talegjenkjenning.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/bluelink/sikkerhetsoppdateringer.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/bluelink/mer-tilkobling.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/bluelink/Oppdateringer.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/eie/myHyundai-app/digital-key.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/tjenester/charge-myhyundai.html",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/tjenester/charge-myhyundai/plug-charge.html",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/tjenester/charge-myhyundai/ionity.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kjop/tjenester/charge-myhyundai/gronn-strom.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/eie/instruksjonsboker.html",
+   "docType": "Owner's Manual",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/service/bilservice/redningsark.html",
+   "docType": "Owner's Manual",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/eie/myHyundai-app/digital-key.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/navigasjon-programvare.html",
+   "docType": "Connected Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/hvorfor-elektrisk-hyundai/komfort.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/hvorfor-elektrisk-hyundai/kostnader.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/hvorfor-elektrisk-hyundai/sikkerhet.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/hvorfor-elektrisk-hyundai/vedlikehold.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/firmabil.html",
+   "docType": "Business/Fleet",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/hvilken-skal-jeg-velge.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/nye-momsregler-elbil-2026.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/chabak-bilcamping.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/ioniq-5-n-beste-elbilkjop.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/suv.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/liten-billig-elbil.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/nye-elbiler.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/hvorfor-ioniq-5.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/hvorfor-kona-electric.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/elbil-med-hengerfeste.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/kjope-brukt-elbil.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/elbil-familiebil.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/lading/hurtiglading.html",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/lading/hurtiglading/lade-elbil-hjemme.html",
+   "docType": "Charging Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/bilhold/bileierskap.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/tester-vare-modeller.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/elbiltester-ioniq-9.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/elbiltester-inster.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/elbiltester-ioniq5.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/kona-electric-test.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/elbiltester-ioniq-6.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/velge-elbil/elbiltester-ioniq-5-n.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/rekkevidde/elbil-test-rekkevidde.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/bilhold/skifte-vindusviskere.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/bilhold/bildekk.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/bilhold/elbil-vinter.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/bilhold/rust-pa-bremseskiver.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/bilhold/vaske-bilen-utvendig.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilguide/bilhold/innvendig-bilvask.html",
+   "docType": "Service",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/historie/hyundai.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/historie/elbil-historie.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/historie/produsert-i-europa.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/sponsorat-event/motorsport.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/baerekraft/sosialt-ansvar.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/baerekraft/aktiviteter.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/baerekraft/aktiviteter/selskapet.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/baerekraft/aktiviteter/produkter-mobilitetstjenester.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/baerekraft/aktiviteter/partnere.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/baerekraft/karbonnoytralitet.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/hydrogen.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/fremtidsvisjoner.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/robotikk.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/robotics.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/robotikk/personlig-robotikk.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/robotikk/robotikk-som-tjeneste.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/robotikk/robotaxi.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/robotikk/boston-dynamics.html",
+   "docType": "Brand",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/sponsorat-event/samarbeid.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/sponsorat-event/brussels_motor_show.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/sponsorat-event/iaa-2025.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/sponsorat-event/ioniq6-n-goodwood.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/sponsorat-event/GetHomeSafe.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/sponsorat-event/innovation-lab.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/sponsorat-event/idrett.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/sponsorat-event/idrett/holmenkollstafetten.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/teknologi/v2l.html",
+   "docType": "Electric",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/sponsorat-event/idrett/ambassadorer.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/sponsorat-event/idrett/arctic-race-of-norway.html",
+   "docType": "General",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/bilmodeller/ioniq-3.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/kontakt-oss.html",
+   "docType": "Contact Us",
+   "isCore": true
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/bildesign-konsepter/ioniq-brand.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/bildesign-konsepter/experience-no.html",
+   "docType": "PIP",
+   "isCore": false
+  },
+  {
+   "url": "https://www.hyundai.com/no/no/om-oss/bildesign-konsepter/konseptbiler.html",
+   "docType": "PIP",
+   "isCore": false
+  }
+ ]
+}
